@@ -30,7 +30,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
-import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
@@ -92,19 +91,23 @@ fun LiveTvScreen(
   val playerById = remember(uiState.players) { uiState.players.associateBy { it.id } }
   val rounds = remember(uiState.matches) { uiState.matches.map { it.roundNumber }.distinct().sorted() }
   val activeRound = uiState.timerState.activeRoundNumber.coerceIn(1, (rounds.maxOrNull() ?: 1))
-  val roundMatches =
-    remember(uiState.matches, activeRound, uiState.timerState.activeFieldFilter) {
+  val allRoundMatches =
+    remember(uiState.matches, activeRound) {
       uiState.matches
         .filter { it.roundNumber == activeRound }
-        .filter {
-          uiState.timerState.activeFieldFilter == null ||
-            it.fieldNumber == uiState.timerState.activeFieldFilter
-        }
         .sortedBy { it.fieldNumber }
     }
+  val roundMatches =
+    remember(allRoundMatches, darkMode, uiState.timerState.activeFieldFilter) {
+      if (darkMode || uiState.timerState.activeFieldFilter == null) {
+        allRoundMatches
+      } else {
+        allRoundMatches.filter { it.fieldNumber == uiState.timerState.activeFieldFilter }
+      }
+    }
   val fieldsInRound =
-    remember(uiState.matches, activeRound) {
-      uiState.matches.filter { it.roundNumber == activeRound }.map { it.fieldNumber }.distinct().sorted()
+    remember(allRoundMatches) {
+      allRoundMatches.map { it.fieldNumber }.distinct().sorted()
     }
 
   val mins = uiState.timerState.remainingSeconds / 60
@@ -116,7 +119,8 @@ fun LiveTvScreen(
     modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
   ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-      val wideLayout = maxWidth >= 840.dp
+      val availableWidth = maxWidth
+      val wideLayout = availableWidth >= 840.dp
 
       Column(modifier = Modifier.fillMaxSize()) {
         // Bovenste Live/TV balk
@@ -215,34 +219,31 @@ fun LiveTvScreen(
               }
             }
 
-            // Alleen-lezen melding
-            Surface(
-              shape = RoundedCornerShape(10.dp),
-              color = CiosHeaderSurface,
-              border = BorderStroke(1.dp, CiosCyan.copy(alpha = 0.4f)),
-              modifier = Modifier.fillMaxWidth(),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            if (!darkMode) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = CiosHeaderSurface,
+                border = BorderStroke(1.dp, CiosCyan.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth(),
               ) {
-                Icon(
-                  imageVector = if (darkMode) Icons.Default.Lock else Icons.Default.Edit,
-                  contentDescription = null,
-                  tint = CiosCyan,
-                  modifier = Modifier.size(16.dp),
-                )
-                Text(
-                  text =
-                    if (darkMode) {
-                      "TV-modus (alleen-lezen): toont live scores en standen zonder invoervelden."
-                    } else {
-                      "Live-weergave: vul direct uitslagen in; het klassement werkt meteen bij (spelers en instellingen zijn vergrendeld)."
-                    },
-                  style = MaterialTheme.typography.bodySmall,
-                  color = Color.White.copy(alpha = 0.9f),
-                )
+                Row(
+                  modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = null,
+                    tint = CiosCyan,
+                    modifier = Modifier.size(16.dp),
+                  )
+                  Text(
+                    text =
+                      "Live-weergave: vul direct uitslagen in; het klassement werkt meteen bij (spelers en instellingen zijn vergrendeld).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.9f),
+                  )
+                }
               }
             }
           }
@@ -369,7 +370,7 @@ fun LiveTvScreen(
                   }
                 }
 
-                if (fieldsInRound.size > 1) {
+                if (!darkMode && fieldsInRound.size > 1) {
                   Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
                       text = "Actueel veld:",
@@ -426,8 +427,56 @@ fun LiveTvScreen(
                 )
               }
             }
+          } else if (darkMode) {
+            // TV-modus: volledige paginabreedte voor alle velden van deze ronde in 1 oogopslag
+            val columns =
+              when {
+                availableWidth >= 1080.dp && roundMatches.size >= 3 -> 3
+                availableWidth >= 680.dp && roundMatches.size >= 2 -> 2
+                else -> 1
+              }
+            item {
+              Text(
+                text = "Ronde $activeRound • Alle velden (${roundMatches.size})",
+                style = MaterialTheme.typography.titleLarge,
+                color = textPrimary,
+                fontWeight = FontWeight.Bold,
+              )
+            }
+            items(roundMatches.chunked(columns)) { rowMatches ->
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+              ) {
+                rowMatches.forEach { match ->
+                  TvFieldOverviewCard(
+                    match = match,
+                    playerById = playerById,
+                    modifier = Modifier.weight(1f),
+                  )
+                }
+                repeat(columns - rowMatches.size) {
+                  Spacer(modifier = Modifier.weight(1f))
+                }
+              }
+            }
+            item {
+              Spacer(modifier = Modifier.height(6.dp))
+              Text(
+                text = "Actueel Klassement",
+                style = MaterialTheme.typography.titleLarge,
+                color = textPrimary,
+                fontWeight = FontWeight.Bold,
+              )
+              Spacer(modifier = Modifier.height(8.dp))
+              StandingsTableCard(
+                standings = uiState.standings,
+                darkTvStyle = true,
+              )
+            }
           } else if (wideLayout) {
-            // Op brede schermen / TV: wedstrijden links, live klassement rechts
+            // Op brede schermen in Live-weergave: wedstrijden links (invulbaar), live klassement rechts
             item {
               Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -448,8 +497,8 @@ fun LiveTvScreen(
                     MatchCard(
                       match = match,
                       playerById = playerById,
-                      readOnly = darkMode,
-                      darkTvStyle = darkMode,
+                      readOnly = false,
+                      darkTvStyle = false,
                       onSaveScore = onSaveScore,
                       onClearScore = onClearScore,
                     )
@@ -467,7 +516,7 @@ fun LiveTvScreen(
                   )
                   StandingsTableCard(
                     standings = uiState.standings,
-                    darkTvStyle = darkMode,
+                    darkTvStyle = false,
                   )
                 }
               }
@@ -485,8 +534,8 @@ fun LiveTvScreen(
               MatchCard(
                 match = match,
                 playerById = playerById,
-                readOnly = darkMode,
-                darkTvStyle = darkMode,
+                readOnly = false,
+                darkTvStyle = false,
                 onSaveScore = onSaveScore,
                 onClearScore = onClearScore,
               )
@@ -502,12 +551,125 @@ fun LiveTvScreen(
               Spacer(modifier = Modifier.height(8.dp))
               StandingsTableCard(
                 standings = uiState.standings,
-                darkTvStyle = darkMode,
+                darkTvStyle = false,
               )
             }
           }
 
           item { Spacer(modifier = Modifier.height(24.dp)) }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun TvFieldOverviewCard(
+  match: com.example.model.Match,
+  playerById: Map<String, com.example.model.Player>,
+  modifier: Modifier = Modifier,
+) {
+  val hasScore = match.scoreA != null && match.scoreB != null
+  val extraSet = match.extraPlayerIds.toSet()
+  Surface(
+    shape = RoundedCornerShape(16.dp),
+    color = CiosHeaderSurface,
+    border = BorderStroke(2.dp, CiosCyan.copy(alpha = 0.65f)),
+    modifier = modifier.testTag("tv_field_card_${match.fieldNumber}"),
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = CiosCyan,
+          ) {
+            Text(
+              text = "VELD ${match.fieldNumber}",
+              style = MaterialTheme.typography.titleSmall,
+              color = Color.White,
+              fontWeight = FontWeight.ExtraBold,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+            )
+          }
+          Text(
+            text = "${match.plannedStartTime} • ${match.durationMinutes} min",
+            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono),
+            color = Color(0xFFCBD5E1),
+          )
+        }
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = if (hasScore) Color(0xFF065F46) else CiosHeaderBlack,
+          border = BorderStroke(1.dp, if (hasScore) CiosSuccess else Color(0xFF334155)),
+        ) {
+          Text(
+            text = if (hasScore) "${match.scoreA} : ${match.scoreB}" else match.activeOccupancyLabel,
+            style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMono),
+            color = Color.White,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        listOf(match.teamA, match.teamB).forEach { team ->
+          val lvls = team.allPlayerIds.mapNotNull { playerById[it]?.level }
+          val avg = if (lvls.isNotEmpty()) "%.1f".format(lvls.average()) else "—"
+          val subCount = team.substitutePlayerIds.size
+          Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = CiosHeaderBlack,
+            border = BorderStroke(1.dp, Color(0xFF334155)),
+            modifier = Modifier.weight(1f),
+          ) {
+            Column(
+              modifier = Modifier.padding(10.dp),
+              verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+              Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Text(
+                  text = if (subCount > 0) "${team.teamName} (${subCount}w)" else team.teamName,
+                  style = MaterialTheme.typography.titleSmall,
+                  color = CiosCyan,
+                  fontWeight = FontWeight.Bold,
+                )
+                Text(
+                  text = "Gem. N$avg",
+                  style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
+                  color = Color(0xFF94A3B8),
+                )
+              }
+              team.allPlayerIds.forEach { pid ->
+                val p = playerById[pid]
+                val isEx = pid in extraSet
+                Text(
+                  text = "• ${p?.name ?: "Onbekend"}${if (isEx) " (extra)" else ""}",
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = Color.White,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
+            }
+          }
         }
       }
     }

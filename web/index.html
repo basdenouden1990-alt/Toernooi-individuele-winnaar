@@ -148,6 +148,41 @@
     @media (max-width: 920px) {
       .grid-2 { grid-template-columns: 1fr; }
     }
+    body.tv-dark .container {
+      max-width: 100%;
+      padding: 14px 20px 32px;
+    }
+    .tv-board-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(310px, 1fr));
+      gap: 14px;
+      align-items: stretch;
+    }
+    .tv-field-card {
+      background: var(--header-surface);
+      border: 2px solid rgba(11, 161, 226, 0.55);
+      border-radius: 16px;
+      padding: 14px;
+      color: #F8FAFC;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .tv-field-badge {
+      background: var(--cyan);
+      color: #fff;
+      font-size: 16px;
+      font-weight: 900;
+      padding: 5px 12px;
+      border-radius: 10px;
+      letter-spacing: 0.03em;
+    }
+    .tv-player-name {
+      font-size: 15px;
+      font-weight: 600;
+      padding: 2px 0;
+      color: #F8FAFC;
+    }
     @media (max-width: 700px) {
       .header { padding: 10px 14px; }
       .brand-title { font-size: 16px; }
@@ -1502,6 +1537,41 @@
       render();
     };
 
+    function renderTvFieldCard(m, pMap) {
+      const renderTvTeam = (team) => {
+        const allIds = [...team.activePlayerIds, ...(team.substitutePlayerIds || [])];
+        const subs = (team.substitutePlayerIds || []).length;
+        const lvls = allIds.map(id => pMap[id]?.level).filter(Boolean);
+        const avg = lvls.length ? (lvls.reduce((a, b) => a + b, 0) / lvls.length).toFixed(1) : '—';
+        return `
+          <div class="team-box" style="padding:8px 10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;gap:6px">
+              <strong style="color:var(--cyan);font-size:15px">${team.teamName}${subs > 0 ? ` (${subs}w)` : ''}</strong>
+              <span class="hint" style="color:#94A3B8;font-size:11px">Gem. N${avg}</span>
+            </div>
+            ${allIds.map(id => {
+              const p = pMap[id];
+              const isEx = (m.extraPlayerIds || []).includes(id);
+              return `<div class="tv-player-name">• ${p ? escapeHtml(p.name) : 'Onbekend'}${isEx ? ' <span style="color:var(--warn);font-size:12px">(extra)</span>' : ''}</div>`;
+            }).join('')}
+          </div>`;
+      };
+      const hasScore = m.scoreA !== null && m.scoreB !== null;
+      return `
+        <div class="tv-field-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="tv-field-badge">VELD ${m.fieldNumber}</span>
+              <span style="font-size:13px;font-weight:700;color:#CBD5E1">${m.plannedStartTime} • ${m.durationMinutes} min</span>
+            </div>
+            <span class="pill" style="background:${hasScore ? '#065F46' : '#0D1117'};color:#fff;border:1px solid ${hasScore ? '#10B981' : '#334155'};font-size:14px">
+              ${hasScore ? `${m.scoreA} : ${m.scoreB}` : `${m.activeTeamSize}v${m.activeTeamSize}`}
+            </span>
+          </div>
+          <div class="team-grid" style="margin:0;flex:1">${renderTvTeam(m.teamA)}${renderTvTeam(m.teamB)}</div>
+        </div>`;
+    }
+
     function render() {
       const activeLogo = state.customLogoDataUrl || DEFAULT_CIOS_LOGO;
       document.body.classList.toggle('tv-dark', state.liveOpen && state.tvMode);
@@ -1523,46 +1593,92 @@
       if (state.liveOpen) {
         const rounds = [...new Set(state.matches.map(m => m.roundNumber))].sort((a, b) => a - b);
         const activeR = Math.min(Math.max(1, state.timer.activeRoundNumber), Math.max(1, rounds[rounds.length - 1] || 1));
-        const rMatches = state.matches.filter(m => m.roundNumber === activeR && (!state.timer.activeFieldFilter || m.fieldNumber === state.timer.activeFieldFilter));
+        const allRoundMatches = state.matches
+          .filter(m => m.roundNumber === activeR)
+          .sort((a, b) => a.fieldNumber - b.fieldNumber);
+        const rMatches = state.tvMode
+          ? allRoundMatches
+          : allRoundMatches.filter(m => !state.timer.activeFieldFilter || m.fieldNumber === state.timer.activeFieldFilter);
+        const fieldsInRound = [...new Set(allRoundMatches.map(m => m.fieldNumber))];
         const standings = calculateStandings();
-        root.innerHTML = `
-          <div class="stack">
-            <div class="card" style="background:var(--header-bg);color:#fff;border-color:var(--cyan)">
-              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
-                <div class="btn-group">
-                  <button class="btn btn-header" id="btnLiveBack">← Terug naar beheer</button>
-                  <button class="btn ${state.tvMode ? 'btn-primary' : 'btn-header'}" id="btnToggleTv">${state.tvMode ? 'TV-modus aan' : 'TV-modus'}</button>
-                  <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
-                </div>
-                <div style="text-align:right">
-                  <div style="font-size:12px;color:var(--cyan);font-weight:800">RONDE ${activeR} • LIVE-WEERGAVE</div>
-                  <div class="timer-display" id="liveTimerVal">${formatTimer(state.timer.remainingSeconds)}</div>
-                  <div class="btn-group" style="justify-content:flex-end">
-                    <button class="btn btn-primary" id="btnTimerToggle">${state.timer.isRunning ? 'Pauzeren' : 'Starten'}</button>
-                    <button class="btn btn-header" id="btnTimerReset">Resetten</button>
+
+        if (state.tvMode) {
+          const cols = allRoundMatches.length <= 1 ? 1 : allRoundMatches.length === 2 ? 2 : allRoundMatches.length === 4 ? 2 : 3;
+          root.innerHTML = `
+            <div class="stack">
+              <div class="card" style="background:var(--header-bg);color:#fff;border-color:var(--cyan);padding:12px 16px">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+                  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                    <button class="btn btn-header" id="btnLiveBack">← Terug</button>
+                    <button class="btn btn-primary" id="btnToggleTv">TV-modus aan</button>
+                    <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
+                    ${rounds.length ? `<div class="btn-group">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
+                  </div>
+                  <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+                    <div>
+                      <div style="font-size:11px;color:var(--cyan);font-weight:800;letter-spacing:0.06em">RONDE ${activeR} • ALLE VELDEN (${allRoundMatches.length})</div>
+                      <div class="timer-display" id="liveTimerVal" style="font-size:40px;line-height:1.05">${formatTimer(state.timer.remainingSeconds)}</div>
+                    </div>
+                    <div class="btn-group">
+                      <button class="btn btn-primary" id="btnTimerToggle">${state.timer.isRunning ? 'Pauzeren' : 'Starten'}</button>
+                      <button class="btn btn-header" id="btnTimerReset">Resetten</button>
+                    </div>
                   </div>
                 </div>
               </div>
-              <div class="info-box" style="margin-top:12px;margin-bottom:0;background:var(--header-surface);color:#E2E8F0">
-                ${state.tvMode
-                  ? 'TV-modus (alleen-lezen): toont live scores en standen zonder invoervelden.'
-                  : 'Live-weergave: vul direct uitslagen in; het klassement wordt meteen bijgewerkt (spelers en instellingen zijn vergrendeld).'}
+              <div class="tv-board-grid" style="grid-template-columns:repeat(auto-fit, minmax(${cols === 3 ? '330px' : '380px'}, 1fr))">
+                ${allRoundMatches.length ? allRoundMatches.map(m => renderTvFieldCard(m, pMap)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
               </div>
-              ${rounds.length ? `<div class="btn-group" style="margin-top:10px">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
-            </div>
-            <div class="grid-2">
-              <div class="stack">
-                ${rMatches.length ? rMatches.map(m => renderMatchCard(m, pMap, state.tvMode)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
-              </div>
-              <div class="card">
+              <div class="card" style="overflow-x:auto">
                 <h3 class="card-title">Actueel Klassement</h3>
                 <table>
                   <thead><tr><th>#</th><th class="left">Speler</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
-                  <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd}</td><td><strong>${st.pts}</strong></td></tr>`).join('')}</tbody>
+                  <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd > 0 ? '+' + st.gd : st.gd}</td><td><strong style="color:var(--cyan)">${st.pts}</strong></td></tr>`).join('')}</tbody>
                 </table>
               </div>
-            </div>
-          </div>`;
+            </div>`;
+        } else {
+          root.innerHTML = `
+            <div class="stack">
+              <div class="card" style="background:var(--header-bg);color:#fff;border-color:var(--cyan)">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+                  <div class="btn-group">
+                    <button class="btn btn-header" id="btnLiveBack">← Terug naar beheer</button>
+                    <button class="btn btn-header" id="btnToggleTv">TV-modus</button>
+                    <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
+                  </div>
+                  <div style="text-align:right">
+                    <div style="font-size:12px;color:var(--cyan);font-weight:800">RONDE ${activeR} • LIVE-WEERGAVE</div>
+                    <div class="timer-display" id="liveTimerVal">${formatTimer(state.timer.remainingSeconds)}</div>
+                    <div class="btn-group" style="justify-content:flex-end">
+                      <button class="btn btn-primary" id="btnTimerToggle">${state.timer.isRunning ? 'Pauzeren' : 'Starten'}</button>
+                      <button class="btn btn-header" id="btnTimerReset">Resetten</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="info-box" style="margin-top:12px;margin-bottom:0;background:var(--header-surface);color:#E2E8F0">
+                  Live-weergave: vul direct uitslagen in; het klassement wordt meteen bijgewerkt (spelers en instellingen zijn vergrendeld). Zet <strong>TV-modus</strong> aan om alle velden overzichtelijk op één scherm te tonen.
+                </div>
+                ${rounds.length ? `<div class="btn-group" style="margin-top:10px">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
+                ${fieldsInRound.length > 1 ? `<div class="btn-group" style="margin-top:8px">
+                  <button class="btn ${!state.timer.activeFieldFilter ? 'btn-primary' : 'btn-header'}" onclick="setLiveField(null)">Alle velden</button>
+                  ${fieldsInRound.map(f => `<button class="btn ${state.timer.activeFieldFilter === f ? 'btn-primary' : 'btn-header'}" onclick="setLiveField(${f})">Veld ${f}</button>`).join('')}
+                </div>` : ''}
+              </div>
+              <div class="grid-2">
+                <div class="stack">
+                  ${rMatches.length ? rMatches.map(m => renderMatchCard(m, pMap, false)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
+                </div>
+                <div class="card">
+                  <h3 class="card-title">Actueel Klassement</h3>
+                  <table>
+                    <thead><tr><th>#</th><th class="left">Speler</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
+                    <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd}</td><td><strong>${st.pts}</strong></td></tr>`).join('')}</tbody>
+                  </table>
+                </div>
+              </div>
+            </div>`;
+        }
         document.getElementById('btnLiveBack').onclick = () => { state.liveOpen = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); };
         document.getElementById('btnToggleTv').onclick = () => { state.tvMode = !state.tvMode; render(); };
         document.getElementById('btnToggleFs').onclick = () => {
@@ -1572,6 +1688,7 @@
         document.getElementById('btnTimerToggle').onclick = () => state.timer.isRunning ? pauseTimer() : startTimer();
         document.getElementById('btnTimerReset').onclick = resetTimer;
         window.setLiveRound = (r) => { state.timer.activeRoundNumber = r; render(); };
+        window.setLiveField = (f) => { state.timer.activeFieldFilter = f; render(); };
         return;
       }
 
