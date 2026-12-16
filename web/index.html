@@ -1437,7 +1437,6 @@
               const isEx = (m.extraPlayerIds || []).includes(id);
               return `<div class="team-player-row">
                 <span>• ${p ? escapeHtml(p.name) : 'Onbekend'}${isEx ? ' (extra)' : ''}</span>
-                ${p ? `<span class="level-tag">N${p.level}</span>` : ''}
               </div>`;
             }).join('')}
           </div>`;
@@ -1976,7 +1975,7 @@
                 <tbody>
                   ${standings.map(st => `<tr>
                     <td><strong>${st.pos}</strong></td>
-                    <td class="left"><strong>${escapeHtml(st.player.name)}</strong> <span class="level-tag">N${st.player.level}</span></td>
+                    <td class="left"><strong>${escapeHtml(st.player.name)}</strong></td>
                     <td class="left">${escapeHtml(st.team)}</td>
                     <td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td>
                     <td>${st.gd > 0 ? '+' + st.gd : st.gd} (${st.gf}-${st.ga})</td>
@@ -2026,7 +2025,7 @@
               <div class="grid-2">
                 ${a.entries.map(e => `<div class="card">
                   <div style="display:flex;justify-content:space-between;align-items:center">
-                    <strong>${escapeHtml(e.player.name)} <span class="level-tag">N${e.player.level}</span></strong>
+                    <strong>${escapeHtml(e.player.name)}</strong>
                     <strong style="color:var(--cyan-dark)">${e.pts} pnt</strong>
                   </div>
                   <div class="hint" style="margin:6px 0">Team: ${escapeHtml(e.team)} • GS: ${e.gs} • Extra: ${e.extra} • ${e.w}W ${e.g}G ${e.v}V</div>

@@ -49,7 +49,6 @@ import com.example.model.Player
 import com.example.model.PlayerAuditEntry
 import com.example.model.ValidationSeverity
 import com.example.ui.components.CiosSectionCard
-import com.example.ui.components.LevelBadge
 import com.example.ui.components.RoleBadge
 import com.example.ui.components.StatusBanner
 import com.example.ui.theme.CiosBorder
@@ -310,7 +309,6 @@ private fun PlayerAuditCard(entry: PlayerAuditEntry) {
             color = CiosTextPrimary,
             fontWeight = FontWeight.Bold,
           )
-          LevelBadge(entry.player.level)
           RoleBadge(
             isSubstitute = entry.isSubstituteInLatestRound,
             isExtraMatch = entry.extraMatches > 0,

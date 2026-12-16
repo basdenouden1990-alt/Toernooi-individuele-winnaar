@@ -470,10 +470,6 @@ private fun TeamRosterColumn(
             color = textColor,
             modifier = Modifier.weight(1f),
           )
-          if (player != null) {
-            Spacer(modifier = Modifier.width(4.dp))
-            LevelBadge(player.level)
-          }
         }
       }
     }

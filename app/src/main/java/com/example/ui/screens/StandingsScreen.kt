@@ -45,7 +45,6 @@ import androidx.compose.ui.unit.dp
 import com.example.model.PlayerStanding
 import com.example.ui.components.CiosSectionCard
 import com.example.ui.components.InfoHighlightBox
-import com.example.ui.components.LevelBadge
 import com.example.ui.components.RoleBadge
 import com.example.ui.theme.CiosBorder
 import com.example.ui.theme.CiosCyan
@@ -325,7 +324,6 @@ private fun StandingPlayerCard(standing: PlayerStanding) {
               color = CiosTextPrimary,
               fontWeight = FontWeight.Bold,
             )
-            LevelBadge(standing.player.level)
             if (standing.currentTeamLabel != "—") {
               RoleBadge(
                 isSubstitute = standing.latestRoleIsSub,
