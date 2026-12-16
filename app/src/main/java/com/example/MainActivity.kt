@@ -271,6 +271,8 @@ fun ToernooiPlannerApp(
       onResetTimer = { viewModel.resetTimer() },
       onSelectRound = { viewModel.setLiveRound(it) },
       onSelectField = { viewModel.setLiveFieldFilter(it) },
+      onSaveScore = { id, a, b -> viewModel.saveMatchScore(id, a, b) },
+      onClearScore = { id -> viewModel.clearMatchScore(id) },
     )
     return
   }

@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.LiveTv
@@ -78,6 +79,8 @@ fun LiveTvScreen(
   onResetTimer: () -> Unit,
   onSelectRound: (Int) -> Unit,
   onSelectField: (Int?) -> Unit,
+  onSaveScore: (matchId: String, scoreA: Int?, scoreB: Int?) -> Unit,
+  onClearScore: (matchId: String) -> Unit,
 ) {
   BackHandler(onBack = onBack)
 
@@ -225,14 +228,18 @@ fun LiveTvScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
               ) {
                 Icon(
-                  imageVector = Icons.Default.Lock,
+                  imageVector = if (darkMode) Icons.Default.Lock else Icons.Default.Edit,
                   contentDescription = null,
                   tint = CiosCyan,
                   modifier = Modifier.size(16.dp),
                 )
                 Text(
                   text =
-                    "Deze weergave wordt automatisch vernieuwd en kan geen spelers, scores of instellingen aanpassen.",
+                    if (darkMode) {
+                      "TV-modus (alleen-lezen): toont live scores en standen zonder invoervelden."
+                    } else {
+                      "Live-weergave: vul direct uitslagen in; het klassement werkt meteen bij (spelers en instellingen zijn vergrendeld)."
+                    },
                   style = MaterialTheme.typography.bodySmall,
                   color = Color.White.copy(alpha = 0.9f),
                 )
@@ -441,8 +448,10 @@ fun LiveTvScreen(
                     MatchCard(
                       match = match,
                       playerById = playerById,
-                      readOnly = true,
+                      readOnly = darkMode,
                       darkTvStyle = darkMode,
+                      onSaveScore = onSaveScore,
+                      onClearScore = onClearScore,
                     )
                   }
                 }
@@ -476,8 +485,10 @@ fun LiveTvScreen(
               MatchCard(
                 match = match,
                 playerById = playerById,
-                readOnly = true,
+                readOnly = darkMode,
                 darkTvStyle = darkMode,
+                onSaveScore = onSaveScore,
+                onClearScore = onClearScore,
               )
             }
             item {

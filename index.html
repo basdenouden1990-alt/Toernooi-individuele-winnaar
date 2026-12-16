@@ -1544,13 +1544,15 @@
                 </div>
               </div>
               <div class="info-box" style="margin-top:12px;margin-bottom:0;background:var(--header-surface);color:#E2E8F0">
-                Deze weergave wordt automatisch vernieuwd en kan geen spelers, scores of instellingen aanpassen.
+                ${state.tvMode
+                  ? 'TV-modus (alleen-lezen): toont live scores en standen zonder invoervelden.'
+                  : 'Live-weergave: vul direct uitslagen in; het klassement wordt meteen bijgewerkt (spelers en instellingen zijn vergrendeld).'}
               </div>
               ${rounds.length ? `<div class="btn-group" style="margin-top:10px">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
             </div>
             <div class="grid-2">
               <div class="stack">
-                ${rMatches.length ? rMatches.map(m => renderMatchCard(m, pMap, true)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
+                ${rMatches.length ? rMatches.map(m => renderMatchCard(m, pMap, state.tvMode)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
               </div>
               <div class="card">
                 <h3 class="card-title">Actueel Klassement</h3>
