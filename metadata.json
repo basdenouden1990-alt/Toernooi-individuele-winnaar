@@ -1,0 +1,6 @@
+{
+  "name": "Toernooi Planner",
+  "description": "Professionele sportieve CIOS-toernooiplanner en scoremanager met eerlijke teamverdeling, wisselbeheer, klassement, controlepagina en live TV-modus.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,2263 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0D1117" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Toernooi Planner &amp; Score Manager — CIOS Zuidwest-Nederland</title>
+  <link rel="icon" id="dynamicFavicon" type="image/png" />
+  <style>
+    :root {
+      --header-bg: #0D1117;
+      --header-surface: #161B22;
+      --cyan: #0BA1E2;
+      --cyan-dark: #0284C7;
+      --ice: #EAF7FD;
+      --bg: #F3F6F9;
+      --surface: #FFFFFF;
+      --surface-alt: #F8FAFC;
+      --border: #DDE6EE;
+      --text: #0F172A;
+      --muted: #475569;
+      --success: #059669;
+      --success-bg: #ECFDF5;
+      --warn: #D97706;
+      --warn-bg: #FFFBEB;
+      --error: #DC2626;
+      --error-bg: #FEF2F2;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+    }
+    body.tv-dark {
+      background: #0D1117;
+      color: #F8FAFC;
+    }
+    .header {
+      background: var(--header-bg);
+      color: #fff;
+      padding: 12px 24px;
+      border-bottom: 2px solid rgba(11, 161, 226, 0.35);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+    }
+    .header-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+    .logo-badge {
+      background: #fff;
+      border: 2px solid rgba(11, 161, 226, 0.75);
+      border-radius: 10px;
+      padding: 4px 10px;
+      height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .logo-badge img {
+      max-height: 40px;
+      max-width: 112px;
+      object-fit: contain;
+      display: block;
+    }
+    .brand-org {
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      text-transform: uppercase;
+    }
+    .brand-title {
+      font-size: 19px;
+      font-weight: 800;
+    }
+    .brand-sub {
+      font-size: 12px;
+      color: rgba(255, 255, 255, 0.72);
+    }
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .nav-bar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 0 24px;
+    }
+    .nav-inner {
+      max-width: 1380px;
+      margin: 0 auto;
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+    }
+    .nav-tab {
+      border: none;
+      background: transparent;
+      padding: 14px 18px;
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--muted);
+      cursor: pointer;
+      border-bottom: 3px solid transparent;
+      transition: all 0.15s;
+    }
+    .nav-tab.active {
+      color: var(--cyan-dark);
+      border-bottom-color: var(--cyan);
+      background: var(--ice);
+    }
+    .container {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 20px 24px 48px;
+    }
+    .mobile-nav {
+      display: none;
+    }
+    .print-only-score {
+      display: none;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 920px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 700px) {
+      .header { padding: 10px 14px; }
+      .brand-title { font-size: 16px; }
+      .nav-bar { display: none; }
+      .container { padding: 14px 12px 92px; }
+      .mobile-nav {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        z-index: 40;
+        background: var(--surface);
+        border-top: 1px solid var(--border);
+        padding: 4px 6px calc(4px + env(safe-area-inset-bottom));
+        box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
+      }
+      .mobile-nav.hidden { display: none !important; }
+      .mobile-nav-btn {
+        border: none;
+        background: transparent;
+        padding: 8px 4px;
+        border-radius: 10px;
+        font: inherit;
+        font-size: 11px;
+        font-weight: 700;
+        color: var(--muted);
+        cursor: pointer;
+        min-height: 44px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 2px;
+      }
+      .mobile-nav-btn.active {
+        background: var(--ice);
+        color: var(--cyan-dark);
+      }
+      .sticky-generate-bar {
+        bottom: 72px;
+      }
+    }
+    @media (max-width: 560px) {
+      .field-row { grid-template-columns: 1fr; }
+      .team-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      body { background: #fff !important; color: #000 !important; }
+      .header { position: static; background: #0D1117 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .header-actions, .nav-bar, .mobile-nav, .sticky-generate-bar, .no-print, .toast, .score-bar { display: none !important; }
+      .print-only-score {
+        display: block;
+        margin-top: 8px;
+        padding-top: 8px;
+        border-top: 1px dashed #CBD5E1;
+        font-weight: 800;
+        font-size: 14px;
+        text-align: center;
+      }
+      .container { max-width: 100%; padding: 10px 0; }
+      .card { break-inside: avoid; box-shadow: none; border-color: #CBD5E1; }
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    }
+    .stack { display: flex; flex-direction: column; gap: 16px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    body.tv-dark .card {
+      background: var(--header-surface);
+      border-color: rgba(11, 161, 226, 0.45);
+      color: #F8FAFC;
+    }
+    .card-title {
+      font-size: 17px;
+      font-weight: 800;
+      margin: 0 0 4px;
+    }
+    .card-sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin: 0 0 12px;
+    }
+    body.tv-dark .card-sub { color: #94A3B8; }
+    .info-box {
+      background: var(--ice);
+      border: 1px solid rgba(11, 161, 226, 0.35);
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      color: var(--text);
+      margin-bottom: 12px;
+    }
+    .banner {
+      border-radius: 12px;
+      padding: 12px 14px;
+      font-size: 13px;
+      border: 1px solid;
+      margin-bottom: 10px;
+    }
+    .banner.ok { background: var(--success-bg); border-color: rgba(5, 150, 105, 0.35); color: #065F46; }
+    .banner.warn { background: var(--warn-bg); border-color: rgba(217, 119, 6, 0.35); color: #92400E; }
+    .banner.error { background: var(--error-bg); border-color: rgba(220, 38, 38, 0.35); color: #991B1B; }
+    label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    input[type="text"], input[type="number"], textarea, select {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font: inherit;
+      font-size: 14px;
+      background: #fff;
+      color: var(--text);
+    }
+    .field-row {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid transparent;
+      border-radius: 10px;
+      padding: 10px 15px;
+      font: inherit;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.05s, opacity 0.15s;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary { background: var(--cyan); color: #fff; }
+    .btn-dark { background: var(--cyan-dark); color: #fff; }
+    .btn-header { background: var(--header-surface); color: #fff; border-color: rgba(255,255,255,0.22); }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border); }
+    .btn-danger { background: var(--error-bg); color: var(--error); border-color: rgba(220,38,38,0.25); }
+    .btn-lg { width: 100%; padding: 13px 18px; font-size: 15px; }
+    .btn-group { display: flex; flex-wrap: wrap; gap: 8px; }
+    .mode-box {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      border-radius: 14px;
+      padding: 14px;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .mode-box.selected {
+      border: 2px solid var(--cyan);
+      background: var(--ice);
+    }
+    .lvl-pills { display: flex; gap: 6px; }
+    .lvl-pill {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #fff;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .lvl-pill.active {
+      background: var(--cyan);
+      border-color: var(--cyan);
+      color: #fff;
+    }
+    .field-row-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+    @media (max-width: 640px) {
+      .field-row-3 { grid-template-columns: 1fr; }
+    }
+    .summary-strip {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .sticky-generate-bar {
+      position: sticky;
+      bottom: 12px;
+      z-index: 25;
+      background: var(--header-bg);
+      color: #fff;
+      border: 1px solid rgba(11, 161, 226, 0.55);
+      border-radius: 16px;
+      padding: 12px 18px;
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22);
+    }
+    .player-index {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      background: var(--ice);
+      color: var(--cyan-dark);
+      font-weight: 800;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .player-item {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fff;
+      flex-wrap: wrap;
+    }
+    .player-list { display: flex; flex-direction: column; gap: 8px; max-height: 440px; overflow-y: auto; }
+    .pill {
+      display: inline-block;
+      padding: 4px 9px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .pill-black { background: var(--header-bg); color: #fff; }
+    .pill-cyan { background: var(--cyan); color: #fff; }
+    .pill-ice { background: var(--ice); color: var(--cyan-dark); }
+    .pill-ok { background: var(--success-bg); color: var(--success); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn); }
+    .team-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin: 10px 0;
+    }
+    .team-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+    }
+    body.tv-dark .team-box {
+      background: #0D1117;
+      border-color: #334155;
+    }
+    .team-player-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 3px 0;
+      font-size: 14px;
+    }
+    .level-tag {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--ice);
+      color: var(--cyan-dark);
+      border: 1px solid rgba(11,161,226,0.35);
+    }
+    .score-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      border-top: 1px solid var(--border);
+      padding-top: 10px;
+      margin-top: 8px;
+    }
+    .score-inputs { display: flex; align-items: center; gap: 8px; }
+    .score-inputs input { width: 72px; text-align: center; font-weight: 800; font-size: 16px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th {
+      background: var(--header-bg);
+      color: #fff;
+      padding: 10px 8px;
+      text-align: center;
+      font-weight: 700;
+    }
+    th.left, td.left { text-align: left; }
+    td {
+      padding: 9px 8px;
+      border-bottom: 1px solid var(--border);
+      text-align: center;
+    }
+    body.tv-dark td { border-bottom-color: #334155; }
+    .timer-display {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 48px;
+      font-weight: 900;
+      letter-spacing: 0.04em;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--header-bg);
+      color: #fff;
+      border: 1px solid var(--cyan);
+      padding: 12px 16px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 700;
+      z-index: 99;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="logo-badge" id="logoBadge" title="Klik om optioneel een eigen logo te kiezen">
+          <img id="headerLogoImg" alt="CIOS Zuidwest-Nederland logo" />
+        </div>
+        <div>
+          <div class="brand-org" id="hdrOrg">CIOS ZUIDWEST-NEDERLAND</div>
+          <div class="brand-title">Toernooi Planner &amp; Score Manager</div>
+          <div class="brand-sub" id="hdrSub">CIOS Sporttoernooi • Webversie</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-header" id="btnHeaderSave">Opslaan</button>
+        <button class="btn btn-primary" id="btnOpenLive">Live-weergave &amp; TV</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="nav-bar" id="mainNav">
+    <div class="nav-inner">
+      <button class="nav-tab active" data-tab="instellingen">Instellingen</button>
+      <button class="nav-tab" data-tab="speelschema">Speelschema</button>
+      <button class="nav-tab" data-tab="klassement">Klassement</button>
+      <button class="nav-tab" data-tab="controle">Controle</button>
+    </div>
+  </nav>
+
+  <main class="container" id="appRoot"></main>
+
+  <nav class="mobile-nav" id="mobileNav" aria-label="Hoofdnavigatie">
+    <button class="mobile-nav-btn active" data-tab="instellingen">Instellingen</button>
+    <button class="mobile-nav-btn" data-tab="speelschema">Speelschema</button>
+    <button class="mobile-nav-btn" data-tab="klassement">Klassement</button>
+    <button class="mobile-nav-btn" data-tab="controle">Controle</button>
+  </nav>
+  <div id="toastEl" class="toast hidden"></div>
+
+  <input type="file" id="fileLogoInput" accept="image/*" class="hidden" />
+  <input type="file" id="fileCsvInput" accept=".csv,.txt,.tsv,.xlsx" class="hidden" />
+  <input type="file" id="fileSnapshotInput" accept=".json" class="hidden" />
+
+  <script>
+    const DEFAULT_CIOS_LOGO = "data:image/png;base64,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";
+
+    const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'p_' + Math.random().toString(36).slice(2, 11));
+
+    const state = {
+      tab: 'instellingen',
+      auditSub: 'overzicht',
+      roundFilter: null,
+      liveOpen: false,
+      tvMode: false,
+      showTeamHelp: false,
+      showUnevenHelp: false,
+      showImportBox: false,
+      replaceOnImport: true,
+      lastSavedLabel: null,
+      settings: {
+        tournamentTitle: 'CIOS Sporttoernooi',
+        organizationName: 'CIOS Zuidwest-Nederland',
+        teamSize: 6,
+        fieldCount: 1,
+        countingRounds: 4,
+        totalTournamentMinutes: 60,
+        totalTransitionMinutes: 12,
+        firstRoundStartTime: '09:30',
+        unevenMode: 'SUBSTITUTES',
+        maxExtraMatchesPerPlayer: 0,
+        maxSubstitutesPerTeam: 1,
+        allowSafetyNetSubstitute: true,
+      },
+      players: [],
+      search: '',
+      matches: [],
+      safetyNetUsed: false,
+      notices: [],
+      error: null,
+      customLogoDataUrl: null,
+      timer: {
+        totalSeconds: 720,
+        remainingSeconds: 720,
+        isRunning: false,
+        activeRoundNumber: 1,
+        activeFieldFilter: null,
+      },
+    };
+
+    let timerHandle = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toastEl');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function effectiveMatchMinutes(totalRounds) {
+      const r = Math.max(1, totalRounds || state.settings.countingRounds || 1);
+      const play = Math.max(r, state.settings.totalTournamentMinutes - state.settings.totalTransitionMinutes);
+      return Math.max(1, Math.floor(play / r));
+    }
+
+    function effectiveTransitionPerRound(totalRounds) {
+      const r = Math.max(1, totalRounds || state.settings.countingRounds || 1);
+      if (r <= 1) return 0;
+      return Math.max(0, Math.floor(state.settings.totalTransitionMinutes / Math.max(1, r - 1)));
+    }
+
+    function isValidHhMm(raw) {
+      return /^([01]?\d|2[0-3]):([0-5]\d)$/.test((raw || '').trim());
+    }
+
+    function formatRoundStart(idxZero, durMin, transMin) {
+      const off = idxZero * (durMin + transMin);
+      const raw = (state.settings.firstRoundStartTime || '').trim();
+      if (!raw || !isValidHhMm(raw)) return `+${off} min`;
+      const [h, m] = raw.split(':').map(Number);
+      const tot = (h * 60 + m + off) % (24 * 60);
+      return String(Math.floor(tot / 60)).padStart(2, '0') + ':' + String(tot % 60).padStart(2, '0');
+    }
+
+    function normalizeSettings() {
+      if (state.settings.unevenMode === 'EXTRA_ROUND') {
+        state.settings.maxSubstitutesPerTeam = 0;
+        state.settings.maxExtraMatchesPerPlayer = Math.min(1, Math.max(0, state.settings.maxExtraMatchesPerPlayer));
+      } else {
+        state.settings.maxExtraMatchesPerPlayer = 0;
+        state.settings.maxSubstitutesPerTeam = Math.max(0, state.settings.maxSubstitutesPerTeam);
+      }
+    }
+
+    function validateSettingsAndPlayers() {
+      normalizeSettings();
+      const s = state.settings;
+      const errs = [];
+      if (s.teamSize < 1) errs.push('Teamgrootte moet een positief geheel getal zijn (minimaal 1).');
+      if (s.fieldCount < 1) errs.push('Aantal velden moet minimaal 1 zijn.');
+      if (s.countingRounds < 1) errs.push('Aantal meetellende rondes moet minimaal 1 zijn.');
+      if (s.totalTournamentMinutes < 1) errs.push('Totale toernooitijd moet groter dan 0 zijn.');
+      if (s.totalTransitionMinutes < 0) errs.push('Wisseltijd mag niet negatief zijn.');
+      if (s.totalTransitionMinutes >= s.totalTournamentMinutes) errs.push('Wisseltijd moet kleiner zijn dan totale tijd.');
+      if (s.firstRoundStartTime.trim() && !isValidHhMm(s.firstRoundStartTime)) errs.push('Starttijd moet UU:MM zijn (bijv. 09:30).');
+      if (state.players.some(p => !p.name.trim())) errs.push('Alle spelers moeten een naam hebben.');
+      const req = Math.max(1, s.teamSize) * 2;
+      if (state.players.length < req) {
+        errs.push(`Er zijn ${req} spelers nodig voor één wedstrijd met teamgrootte ${s.teamSize}, maar er zijn slechts ${state.players.length} spelers beschikbaar.`);
+      } else if (s.unevenMode === 'SUBSTITUTES' && s.teamSize >= 1 && s.fieldCount >= 1 && s.countingRounds >= 1) {
+        const n = state.players.length;
+        const matchMin = s.teamSize * 2;
+        const fieldsPerRound = Math.max(1, Math.min(s.fieldCount, Math.floor(n / matchMin)));
+        const effMaxSubs = s.maxSubstitutesPerTeam + (s.allowSafetyNetSubstitute ? 1 : 0);
+        const matchMax = (s.teamSize + effMaxSubs) * 2;
+        if (n > fieldsPerRound * matchMax) {
+          const totalSlotsNeeded = n * s.countingRounds;
+          const mMin = Math.ceil(totalSlotsNeeded / matchMax);
+          const mMax = Math.floor(totalSlotsNeeded / matchMin);
+          if (mMin > mMax) {
+            errs.push(`Met ${n} spelers, teamgrootte ${s.teamSize} en maximaal ${effMaxSubs} wissel(s) per team kan in de wisselmodus niet iedereen exact ${s.countingRounds} wedstrijd(en) spelen.`);
+          }
+        }
+      }
+      return errs;
+    }
+
+    function orderedPair(a, b) { return a <= b ? `${a}|${b}` : `${b}|${a}`; }
+
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function matePenalty(prev) {
+      if (prev === 0) return 0;
+      if (prev === 1) return 18;
+      if (prev === 2) return 240;
+      return prev * prev * 200;
+    }
+
+    function oppPenalty(prev) {
+      if (prev === 0) return 0;
+      if (prev === 1) return 14;
+      if (prev === 2) return 220;
+      return prev * prev * 180;
+    }
+
+    function buildOptimizedTeams(selected, fieldsPerRound, teamSize, subsPerTeam, subPlayed, mateMap, oppMap) {
+      const totalTeams = fieldsPerRound * 2;
+      const totalSubs = subsPerTeam.reduce((a, b) => a + b, 0);
+      const sCount = selected.length;
+      const levels = selected.map(p => p.level);
+      const mateHist = new Int32Array(sCount * sCount);
+      const oppHist = new Int32Array(sCount * sCount);
+      for (let i = 0; i < sCount; i++) {
+        for (let j = i + 1; j < sCount; j++) {
+          const k = orderedPair(selected[i].id, selected[j].id);
+          const mc = mateMap[k] || 0;
+          const oc = oppMap[k] || 0;
+          mateHist[i * sCount + j] = mateHist[j * sCount + i] = mc;
+          oppHist[i * sCount + j] = oppHist[j * sCount + i] = oc;
+        }
+      }
+
+      let bestTeams = null;
+      let bestTotalScore = Infinity;
+
+      for (let restart = 0; restart < 4; restart++) {
+        const orderedIndices = shuffle([...Array(sCount).keys()])
+          .sort((a, b) => (subPlayed[selected[a].id] || 0) - (subPlayed[selected[b].id] || 0));
+        const subPool = orderedIndices.slice(0, totalSubs);
+        const actPool = orderedIndices.slice(totalSubs);
+        if (restart === 0) {
+          actPool.sort((a, b) => levels[b] - levels[a]);
+          subPool.sort((a, b) => levels[b] - levels[a]);
+        } else if (restart === 1) {
+          actPool.sort((a, b) => levels[a] - levels[b]);
+          subPool.sort((a, b) => levels[a] - levels[b]);
+        } else {
+          shuffle(actPool).forEach((v, i) => { actPool[i] = v; });
+          shuffle(subPool).forEach((v, i) => { subPool[i] = v; });
+        }
+
+        const tActive = Array.from({ length: totalTeams }, () => []);
+        const tSubs = Array.from({ length: totalTeams }, () => []);
+        let forward = restart % 2 === 0;
+        let idx = 0;
+        while (idx < actPool.length) {
+          const order = forward ? [...Array(totalTeams).keys()] : [...Array(totalTeams).keys()].reverse();
+          let placed = false;
+          for (const t of order) {
+            if (tActive[t].length < teamSize && idx < actPool.length) {
+              tActive[t].push(actPool[idx++]);
+              placed = true;
+            }
+          }
+          if (!placed) break;
+          forward = !forward;
+        }
+        let sIdx = 0;
+        for (let t = 0; t < totalTeams; t++) {
+          for (let k = 0; k < subsPerTeam[t] && sIdx < subPool.length; k++) {
+            tSubs[t].push(subPool[sIdx++]);
+          }
+        }
+
+        const fieldPenalty = (f) => {
+          const tA = f * 2, tB = f * 2 + 1;
+          const allA = [...tActive[tA], ...tSubs[tA]];
+          const allB = [...tActive[tB], ...tSubs[tB]];
+          let sumA = 0, sumB = 0;
+          for (const i of allA) sumA += levels[i];
+          for (const i of allB) sumB += levels[i];
+          const avgA = sumA / Math.max(1, allA.length);
+          const avgB = sumB / Math.max(1, allB.length);
+          const diffAvg = Math.abs(avgA - avgB);
+          let pen = diffAvg * 18 + Math.abs(sumA - sumB) * 3.5;
+          if (diffAvg > 0.5) pen += (diffAvg - 0.5) * 45;
+          for (const team of [allA, allB]) {
+            for (let i = 0; i < team.length; i++) {
+              const row = team[i] * sCount;
+              for (let j = i + 1; j < team.length; j++) {
+                const prev = mateHist[row + team[j]];
+                if (prev > 0) pen += matePenalty(prev);
+              }
+            }
+          }
+          for (let i = 0; i < allA.length; i++) {
+            const row = allA[i] * sCount;
+            for (let j = 0; j < allB.length; j++) {
+              const prev = oppHist[row + allB[j]];
+              if (prev > 0) pen += oppPenalty(prev);
+            }
+          }
+          return pen;
+        };
+
+        const runTwoOpt = () => {
+          let improved = false;
+          for (let t1 = 0; t1 < totalTeams; t1++) {
+            const f1 = Math.floor(t1 / 2);
+            for (let t2 = t1 + 1; t2 < totalTeams; t2++) {
+              const f2 = Math.floor(t2 / 2);
+              const same = f1 === f2;
+              for (let i1 = 0; i1 < tActive[t1].length; i1++) {
+                for (let i2 = 0; i2 < tActive[t2].length; i2++) {
+                  const before = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+                  [tActive[t1][i1], tActive[t2][i2]] = [tActive[t2][i2], tActive[t1][i1]];
+                  const after = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+                  if (after < before - 1e-6) improved = true;
+                  else [tActive[t1][i1], tActive[t2][i2]] = [tActive[t2][i2], tActive[t1][i1]];
+                }
+              }
+              if (tSubs[t1].length > 0 && tSubs[t2].length > 0) {
+                for (let s1 = 0; s1 < tSubs[t1].length; s1++) {
+                  for (let s2 = 0; s2 < tSubs[t2].length; s2++) {
+                    const before = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+                    [tSubs[t1][s1], tSubs[t2][s2]] = [tSubs[t2][s2], tSubs[t1][s1]];
+                    const after = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+                    if (after < before - 1e-6) improved = true;
+                    else [tSubs[t1][s1], tSubs[t2][s2]] = [tSubs[t2][s2], tSubs[t1][s1]];
+                  }
+                }
+              }
+            }
+          }
+          return improved;
+        };
+
+        if (totalTeams >= 2) {
+          for (let sweep = 0; sweep < 4 && runTwoOpt(); sweep++);
+          for (let it = 0; it < 200; it++) {
+            const t1 = Math.floor(Math.random() * totalTeams);
+            const t2 = Math.floor(Math.random() * totalTeams);
+            if (t1 === t2) continue;
+            const f1 = Math.floor(t1 / 2), f2 = Math.floor(t2 / 2);
+            const same = f1 === f2;
+            const before = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+            if (tSubs[t1].length > 0 && tSubs[t2].length > 0 && Math.random() < 0.2) {
+              const s1 = Math.floor(Math.random() * tSubs[t1].length);
+              const s2 = Math.floor(Math.random() * tSubs[t2].length);
+              [tSubs[t1][s1], tSubs[t2][s2]] = [tSubs[t2][s2], tSubs[t1][s1]];
+              const after = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+              if (after > before + 1e-6) [tSubs[t1][s1], tSubs[t2][s2]] = [tSubs[t2][s2], tSubs[t1][s1]];
+            } else if (tActive[t1].length > 0 && tActive[t2].length > 0) {
+              const i1 = Math.floor(Math.random() * tActive[t1].length);
+              const i2 = Math.floor(Math.random() * tActive[t2].length);
+              [tActive[t1][i1], tActive[t2][i2]] = [tActive[t2][i2], tActive[t1][i1]];
+              const after = same ? fieldPenalty(f1) : fieldPenalty(f1) + fieldPenalty(f2);
+              if (after > before + 1e-6) [tActive[t1][i1], tActive[t2][i2]] = [tActive[t2][i2], tActive[t1][i1]];
+            }
+          }
+          runTwoOpt();
+        }
+
+        let totalScore = 0;
+        for (let f = 0; f < fieldsPerRound; f++) totalScore += fieldPenalty(f);
+        if (totalScore < bestTotalScore) {
+          bestTotalScore = totalScore;
+          bestTeams = tActive.map((act, t) => ({
+            active: act.map(i => selected[i]),
+            subs: tSubs[t].map(i => selected[i]),
+          }));
+        }
+      }
+      return bestTeams;
+    }
+
+    function recordPairs(allA, allB, mateMap, oppMap) {
+      for (const team of [allA, allB]) {
+        for (let i = 0; i < team.length; i++) {
+          for (let j = i + 1; j < team.length; j++) {
+            const k = orderedPair(team[i].id, team[j].id);
+            mateMap[k] = (mateMap[k] || 0) + 1;
+          }
+        }
+      }
+      for (const pA of allA) {
+        for (const pB of allB) {
+          const k = orderedPair(pA.id, pB.id);
+          oppMap[k] = (oppMap[k] || 0) + 1;
+        }
+      }
+    }
+
+    function scoreWholeSchedule(players, matches) {
+      const lvl = Object.fromEntries(players.map(p => [p.id, p.level]));
+      const mates = {}, opps = {}, subs = Object.fromEntries(players.map(p => [p.id, 0]));
+      let sumDiff = 0, maxDiff = 0;
+      for (const m of matches) {
+        const allA = [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])];
+        const allB = [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])];
+        (m.teamA.substitutePlayerIds || []).forEach(id => subs[id] = (subs[id] || 0) + 1);
+        (m.teamB.substitutePlayerIds || []).forEach(id => subs[id] = (subs[id] || 0) + 1);
+        const avgA = allA.reduce((s, id) => s + (lvl[id] || 3), 0) / Math.max(1, allA.length);
+        const avgB = allB.reduce((s, id) => s + (lvl[id] || 3), 0) / Math.max(1, allB.length);
+        const diff = Math.abs(avgA - avgB);
+        sumDiff += diff;
+        if (diff > maxDiff) maxDiff = diff;
+        for (const team of [allA, allB]) {
+          for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
+            const k = orderedPair(team[i], team[j]);
+            mates[k] = (mates[k] || 0) + 1;
+          }
+        }
+        for (const a of allA) for (const b of allB) {
+          const k = orderedPair(a, b);
+          opps[k] = (opps[k] || 0) + 1;
+        }
+      }
+      let m3 = 0, o3 = 0, m2 = 0, o2 = 0;
+      Object.values(mates).forEach(c => { if (c >= 3) m3 += (c - 2) * (c - 2); else if (c === 2) m2++; });
+      Object.values(opps).forEach(c => { if (c >= 3) o3 += (c - 2) * (c - 2); else if (c === 2) o2++; });
+      const sVals = Object.values(subs);
+      const subSpread = (Math.max(...sVals) - Math.min(...sVals)) || 0;
+      return (m3 + o3) * 10000 + m2 * 14 + o2 * 10 + Math.max(0, subSpread - 1) * 800 + sumDiff * 8 + maxDiff * 50;
+    }
+
+    function generateSingleCandidate() {
+      const s = state.settings;
+      const players = state.players;
+      const n = players.length;
+      const teamSize = s.teamSize;
+      const matchMin = teamSize * 2;
+      const fieldsPerRound = Math.max(1, Math.min(s.fieldCount, Math.floor(n / matchMin)));
+      const mateMap = {};
+      const oppMap = {};
+      const countingPlayed = Object.fromEntries(players.map(p => [p.id, 0]));
+      const subPlayed = Object.fromEntries(players.map(p => [p.id, 0]));
+      const extraPlayed = Object.fromEntries(players.map(p => [p.id, 0]));
+      const notices = [];
+      let safetyNetUsed = false;
+      const matches = [];
+      let matchNo = 1;
+
+      if (s.unevenMode === 'SUBSTITUTES') {
+        const activeSlotsFull = fieldsPerRound * matchMin;
+        const teamCountFull = fieldsPerRound * 2;
+        const baseCap = activeSlotsFull + teamCountFull * s.maxSubstitutesPerTeam;
+        const safetyMaxSubs = s.maxSubstitutesPerTeam + (s.allowSafetyNetSubstitute ? 1 : 0);
+        const safetyCap = activeSlotsFull + teamCountFull * safetyMaxSubs;
+        let roundSpecs = [];
+        let maxSubsUsed = 0;
+
+        if (n <= safetyCap) {
+          const subsNeeded = Math.max(0, n - activeSlotsFull);
+          const baseSub = Math.floor(subsNeeded / teamCountFull);
+          const remSub = subsNeeded % teamCountFull;
+          const subsPerTeam = Array.from({ length: teamCountFull }, (_, i) => baseSub + (i < remSub ? 1 : 0));
+          roundSpecs = Array.from({ length: s.countingRounds }, () => ({ subsPerTeam, participantCount: n }));
+          if (subsNeeded === 0 && n === activeSlotsFull) {
+            notices.push(`Alle ${n} spelers passen precies zonder wisselspelers (${teamSize} tegen ${teamSize}).`);
+          }
+        } else {
+          const targetMatches = s.countingRounds;
+          const totalSlotsNeeded = n * targetMatches;
+          const matchMaxBase = (teamSize + s.maxSubstitutesPerTeam) * 2;
+          const mMinBase = Math.ceil(totalSlotsNeeded / matchMaxBase);
+          const mMax = Math.floor(totalSlotsNeeded / matchMin);
+          const matchMaxSafety = (teamSize + safetyMaxSubs) * 2;
+          const mMinSafety = Math.ceil(totalSlotsNeeded / matchMaxSafety);
+          let mMin;
+          if (mMinBase <= mMax && (!s.allowSafetyNetSubstitute || Math.ceil(mMinBase / fieldsPerRound) <= Math.ceil(mMinSafety / fieldsPerRound))) {
+            mMin = mMinBase;
+          } else if (s.allowSafetyNetSubstitute && mMinSafety <= mMax) {
+            mMin = mMinSafety;
+          } else {
+            return { error: `Met ${n} spelers, teamgrootte ${teamSize} en maximaal ${safetyMaxSubs} wissel(s) per team kan in de wisselmodus niet iedereen exact ${targetMatches} wedstrijd(en) spelen.` };
+          }
+          const minRounds = Math.ceil(mMin / fieldsPerRound);
+          const totalMatches = Math.min(mMax, minRounds * fieldsPerRound);
+          const baseSize = Math.floor(totalSlotsNeeded / totalMatches);
+          const sizeRem = totalSlotsNeeded % totalMatches;
+          const matchSizes = Array.from({ length: totalMatches }, (_, i) => baseSize + (i < sizeRem ? 1 : 0));
+          const baseM = Math.floor(totalMatches / minRounds);
+          const mRem = totalMatches % minRounds;
+          let cursor = 0;
+          for (let r = 0; r < minRounds; r++) {
+            const mCount = baseM + (r < mRem ? 1 : 0);
+            const subsList = [];
+            let sumP = 0;
+            for (let f = 0; f < mCount; f++) {
+              const sz = matchSizes[cursor + f];
+              sumP += sz;
+              const subsNeeded = Math.max(0, sz - matchMin);
+              const subsA = Math.floor(subsNeeded / 2) + (subsNeeded % 2 === 1 && (cursor + f) % 2 === 0 ? 1 : 0);
+              subsList.push(subsA, subsNeeded - subsA);
+            }
+            cursor += mCount;
+            roundSpecs.push({ subsPerTeam: subsList, participantCount: sumP });
+          }
+          notices.push(`Met ${fieldsPerRound} veld(en) en ${n} spelers zijn de wedstrijden verdeeld over ${minRounds} rondes zodat iedere speler exact ${targetMatches} wedstrijd(en) speelt.`);
+        }
+
+        const totalRounds = roundSpecs.length;
+        const dur = effectiveMatchMinutes(totalRounds);
+        const trans = effectiveTransitionPerRound(totalRounds);
+        for (let r = 0; r < totalRounds; r++) {
+          const spec = roundSpecs[r];
+          const fCount = spec.subsPerTeam.length / 2;
+          const selected = shuffle(players).sort((a, b) =>
+            (countingPlayed[a.id] - countingPlayed[b.id]) || (subPlayed[a.id] - subPlayed[b.id])
+          ).slice(0, spec.participantCount);
+          const teams = buildOptimizedTeams(selected, fCount, teamSize, spec.subsPerTeam, subPlayed, mateMap, oppMap);
+          const startTime = formatRoundStart(r, dur, trans);
+          for (let f = 0; f < fCount; f++) {
+            const tA = teams[f * 2], tB = teams[f * 2 + 1];
+            maxSubsUsed = Math.max(maxSubsUsed, tA.subs.length, tB.subs.length);
+            matches.push({
+              id: uid(),
+              matchNumber: matchNo++,
+              roundNumber: r + 1,
+              fieldNumber: f + 1,
+              plannedStartTime: startTime,
+              durationMinutes: dur,
+              teamA: { teamName: 'Team A', activePlayerIds: tA.active.map(p => p.id), substitutePlayerIds: tA.subs.map(p => p.id) },
+              teamB: { teamName: 'Team B', activePlayerIds: tB.active.map(p => p.id), substitutePlayerIds: tB.subs.map(p => p.id) },
+              activeTeamSize: teamSize,
+              scoreA: null,
+              scoreB: null,
+              isExtraRound: false,
+              extraPlayerIds: [],
+            });
+            const allA = [...tA.active, ...tA.subs];
+            const allB = [...tB.active, ...tB.subs];
+            [...allA, ...allB].forEach(p => countingPlayed[p.id]++);
+            [...tA.subs, ...tB.subs].forEach(p => subPlayed[p.id]++);
+            recordPairs(allA, allB, mateMap, oppMap);
+          }
+        }
+        if (maxSubsUsed > s.maxSubstitutesPerTeam) {
+          safetyNetUsed = true;
+          notices.unshift(`Extra wissel als vangnet toegepast (maximaal ${maxSubsUsed} wissel(s) per team).`);
+        }
+      } else {
+        const slotsPerRound = fieldsPerRound * teamSize * 2;
+        const planned = [];
+        for (let r = 0; r < s.countingRounds; r++) {
+          const selected = shuffle(players).sort((a, b) => countingPlayed[a.id] - countingPlayed[b.id]).slice(0, slotsPerRound);
+          const teams = buildOptimizedTeams(selected, fieldsPerRound, teamSize, Array(fieldsPerRound * 2).fill(0), {}, mateMap, oppMap);
+          const pairs = [];
+          for (let f = 0; f < fieldsPerRound; f++) {
+            const a = teams[f * 2].active;
+            const b = teams[f * 2 + 1].active;
+            pairs.push([a, b]);
+            [...a, ...b].forEach(p => countingPlayed[p.id]++);
+            recordPairs(a, b, mateMap, oppMap);
+          }
+          planned.push({ pairs, extraIds: new Set() });
+        }
+        const target = Math.max(...Object.values(countingPlayed));
+        const maxExtra = Math.min(1, Math.max(0, s.maxExtraMatchesPerPlayer));
+        let guard = 0;
+        while (guard++ < s.countingRounds + 3) {
+          const lagging = players.filter(p => countingPlayed[p.id] < target);
+          if (lagging.length === 0) break;
+          const fillers = players.filter(p => countingPlayed[p.id] >= target && extraPlayed[p.id] < maxExtra);
+          if (lagging.length + fillers.length < teamSize * 2) {
+            notices.push(`Niet alle spelers konden op ${target} wedstrijden komen binnen maximaal ${maxExtra} extra wedstrijd.`);
+            break;
+          }
+          const mCount = Math.min(fieldsPerRound, Math.floor((lagging.length + fillers.length) / (teamSize * 2)));
+          const slots = mCount * teamSize * 2;
+          const chosenLag = shuffle(lagging).sort((a, b) => countingPlayed[a.id] - countingPlayed[b.id]).slice(0, slots);
+          const chosenFill = shuffle(fillers).sort((a, b) => extraPlayed[a.id] - extraPlayed[b.id]).slice(0, Math.max(0, slots - chosenLag.length));
+          const extraIds = new Set(chosenFill.map(p => p.id));
+          const teams = buildOptimizedTeams([...chosenLag, ...chosenFill], mCount, teamSize, Array(mCount * 2).fill(0), {}, mateMap, oppMap);
+          const pairs = [];
+          for (let f = 0; f < mCount; f++) {
+            const a = teams[f * 2].active;
+            const b = teams[f * 2 + 1].active;
+            pairs.push([a, b]);
+            [...a, ...b].forEach(p => {
+              if (extraIds.has(p.id)) extraPlayed[p.id]++; else countingPlayed[p.id]++;
+            });
+            recordPairs(a, b, mateMap, oppMap);
+          }
+          planned.push({ pairs, extraIds });
+        }
+        const dur = effectiveMatchMinutes(planned.length);
+        const trans = effectiveTransitionPerRound(planned.length);
+        planned.forEach((pr, idx) => {
+          const startTime = formatRoundStart(idx, dur, trans);
+          pr.pairs.forEach(([a, b], fIdx) => {
+            const ids = new Set([...a, ...b].map(p => p.id));
+            const matchExtra = [...pr.extraIds].filter(id => ids.has(id));
+            matches.push({
+              id: uid(),
+              matchNumber: matchNo++,
+              roundNumber: idx + 1,
+              fieldNumber: fIdx + 1,
+              plannedStartTime: startTime,
+              durationMinutes: dur,
+              teamA: { teamName: 'Team A', activePlayerIds: a.map(p => p.id), substitutePlayerIds: [] },
+              teamB: { teamName: 'Team B', activePlayerIds: b.map(p => p.id), substitutePlayerIds: [] },
+              activeTeamSize: teamSize,
+              scoreA: null,
+              scoreB: null,
+              isExtraRound: matchExtra.length > 0,
+              extraPlayerIds: matchExtra,
+            });
+          });
+        });
+      }
+      return { matches, safetyNetUsed, notices };
+    }
+
+    function generateSchedule(goToTab = true) {
+      const errs = validateSettingsAndPlayers();
+      if (errs.length > 0) {
+        state.error = errs[0];
+        showToast(errs[0]);
+        render();
+        return;
+      }
+      let best = null;
+      let bestScore = Infinity;
+      for (let c = 0; c < 4; c++) {
+        const res = generateSingleCandidate();
+        if (res.error) {
+          state.error = res.error;
+          showToast(res.error);
+          render();
+          return;
+        }
+        const sc = scoreWholeSchedule(state.players, res.matches);
+        if (sc < bestScore) {
+          bestScore = sc;
+          best = res;
+        }
+      }
+      state.error = null;
+      state.matches = best.matches;
+      state.safetyNetUsed = best.safetyNetUsed;
+      state.notices = best.notices;
+      state.roundFilter = null;
+      const totalRounds = best.matches.reduce((m, x) => Math.max(m, x.roundNumber), 1);
+      const sec = effectiveMatchMinutes(totalRounds) * 60;
+      pauseTimer(false);
+      state.timer = { totalSeconds: sec, remainingSeconds: sec, isRunning: false, activeRoundNumber: 1, activeFieldFilter: null };
+      if (goToTab) state.tab = 'speelschema';
+      autoSave();
+      showToast(`Speelschema gegenereerd: ${best.matches.length} wedstrijden.`);
+      render();
+    }
+
+    function calculateStandings() {
+      const map = Object.fromEntries(state.players.map(p => [p.id, {
+        player: p, team: '—', isSub: false, gs: 0, extra: 0, w: 0, g: 0, v: 0, gf: 0, ga: 0, pts: 0
+      }]));
+      const sorted = state.matches.slice().sort((a, b) => (a.roundNumber - b.roundNumber) || (a.fieldNumber - b.fieldNumber));
+      for (const m of sorted) {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        const applyTeam = (team, sFor, sAg) => {
+          const subSet = new Set(team.substitutePlayerIds || []);
+          for (const pid of [...team.activePlayerIds, ...(team.substitutePlayerIds || [])]) {
+            const st = map[pid];
+            if (!st) continue;
+            st.team = `${team.teamName} (R${m.roundNumber}·V${m.fieldNumber})`;
+            st.isSub = subSet.has(pid);
+            if (sFor !== null && sAg !== null) {
+              if (extraSet.has(pid)) st.extra++;
+              else {
+                st.gs++; st.gf += sFor; st.ga += sAg;
+                if (sFor > sAg) { st.w++; st.pts += 3; }
+                else if (sFor === sAg) { st.g++; st.pts += 1; }
+                else st.v++;
+              }
+            }
+          }
+        };
+        applyTeam(m.teamA, m.scoreA, m.scoreB);
+        applyTeam(m.teamB, m.scoreB, m.scoreA);
+      }
+      return Object.values(map).sort((a, b) =>
+        (b.pts - a.pts) ||
+        ((b.gf - b.ga) - (a.gf - a.ga)) ||
+        (b.w - a.w) ||
+        (b.gf - a.gf) ||
+        a.player.name.localeCompare(b.player.name)
+      ).map((st, idx) => ({ ...st, pos: idx + 1, gd: st.gf - st.ga }));
+    }
+
+    function buildAudit() {
+      const pMap = Object.fromEntries(state.players.map(p => [p.id, p]));
+      const mateCounts = {};
+      const oppCounts = {};
+      const dupWarnings = [];
+      const playerStats = Object.fromEntries(state.players.map(p => [p.id, {
+        player: p, team: 'Nog niet ingedeeld', isSub: false, gs: 0, extra: 0, pts: 0, w: 0, g: 0, v: 0,
+        activeRounds: [], subRounds: [], results: []
+      }]));
+      const sorted = state.matches.slice().sort((a, b) => (a.roundNumber - b.roundNumber) || (a.fieldNumber - b.fieldNumber));
+      const byRound = {};
+      sorted.forEach(m => { (byRound[m.roundNumber] = byRound[m.roundNumber] || []).push(m); });
+      Object.entries(byRound).forEach(([r, ms]) => {
+        const occ = {};
+        ms.forEach(m => [...m.teamA.activePlayerIds, ...m.teamA.substitutePlayerIds, ...m.teamB.activePlayerIds, ...m.teamB.substitutePlayerIds].forEach(pid => {
+          (occ[pid] = occ[pid] || []).push(m.fieldNumber);
+        }));
+        Object.entries(occ).forEach(([pid, fields]) => {
+          if (fields.length > 1) dupWarnings.push(`Ronde ${r}: ${pMap[pid]?.name || pid} staat op velden ${fields.join(', ')}.`);
+        });
+      });
+
+      for (const m of sorted) {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        const proc = (team, sFor, sAg) => {
+          const subSet = new Set(team.substitutePlayerIds || []);
+          for (const pid of [...team.activePlayerIds, ...(team.substitutePlayerIds || [])]) {
+            const st = playerStats[pid];
+            if (!st) continue;
+            const isSub = subSet.has(pid);
+            const isEx = extraSet.has(pid);
+            st.team = `${team.teamName} (R${m.roundNumber}·V${m.fieldNumber})`;
+            st.isSub = isSub;
+            const tag = `R${m.roundNumber} (V${m.fieldNumber}, ${team.teamName}${isSub ? ', wissel' : ''}${isEx ? ', extra' : ''})`;
+            if (isSub) st.subRounds.push(tag); else st.activeRounds.push(tag);
+            if (isEx) st.extra++; else st.gs++;
+            if (sFor !== null && sAg !== null) {
+              const resLbl = sFor > sAg ? `Winst (${sFor}-${sAg})` : sFor === sAg ? `Gelijk (${sFor}-${sAg})` : `Verlies (${sFor}-${sAg})`;
+              st.results.push(`R${m.roundNumber}${isEx ? ' [Extra]' : ''}: ${resLbl}`);
+              if (!isEx) {
+                if (sFor > sAg) { st.w++; st.pts += 3; }
+                else if (sFor === sAg) { st.g++; st.pts += 1; }
+                else st.v++;
+              }
+            }
+          }
+        };
+        proc(m.teamA, m.scoreA, m.scoreB);
+        proc(m.teamB, m.scoreB, m.scoreA);
+        const allA = [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])];
+        const allB = [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])];
+        for (const team of [allA, allB]) {
+          for (let i = 0; i < team.length; i++) for (let j = i + 1; j < team.length; j++) {
+            const k = orderedPair(team[i], team[j]);
+            mateCounts[k] = (mateCounts[k] || 0) + 1;
+          }
+        }
+        for (const a of allA) for (const b of allB) {
+          const k = orderedPair(a, b);
+          oppCounts[k] = (oppCounts[k] || 0) + 1;
+        }
+      }
+
+      const limit = sorted.length <= 2 ? 1 : 2;
+      const mateWarns = Object.entries(mateCounts).filter(([, c]) => c > limit).map(([k, c]) => {
+        const [a, b] = k.split('|');
+        return `${pMap[a]?.name || a} en ${pMap[b]?.name || b} spelen ${c}x samen.`;
+      });
+      const oppWarns = Object.entries(oppCounts).filter(([, c]) => c > limit).map(([k, c]) => {
+        const [a, b] = k.split('|');
+        return `${pMap[a]?.name || a} en ${pMap[b]?.name || b} spelen ${c}x tegen elkaar.`;
+      });
+
+      const gsVals = Object.values(playerStats).map(x => x.gs);
+      const distWarns = [];
+      if (gsVals.length > 0 && sorted.length > 0) {
+        const minG = Math.min(...gsVals), maxG = Math.max(...gsVals);
+        if (maxG - minG > 0) distWarns.push(`Meetellende wedstrijden variëren van ${minG} tot ${maxG} per speler.`);
+      }
+
+      const entries = Object.values(playerStats).map(st => {
+        const mates = Object.entries(mateCounts)
+          .filter(([k]) => k.startsWith(st.player.id + '|') || k.endsWith('|' + st.player.id))
+          .map(([k, c]) => {
+            const [a, b] = k.split('|');
+            const other = a === st.player.id ? b : a;
+            return `${pMap[other]?.name || other} (${c}x)`;
+          });
+        const opps = Object.entries(oppCounts)
+          .filter(([k]) => k.startsWith(st.player.id + '|') || k.endsWith('|' + st.player.id))
+          .map(([k, c]) => {
+            const [a, b] = k.split('|');
+            const other = a === st.player.id ? b : a;
+            return `${pMap[other]?.name || other} (${c}x)`;
+          });
+        return { ...st, mates, opps };
+      });
+
+      return { dupWarnings, mateWarns, oppWarns, distWarns, entries };
+    }
+
+    function autoSave() {
+      try {
+        localStorage.setItem('cios_toernooi_autosave', JSON.stringify(buildSnapshot()));
+      } catch (e) {}
+    }
+
+    function buildSnapshot() {
+      return {
+        version: 1,
+        savedAtIso: new Date().toISOString(),
+        settings: state.settings,
+        players: state.players,
+        matches: state.matches,
+        timerState: { ...state.timer, isRunning: false },
+        safetyNetUsed: state.safetyNetUsed,
+        customLogoDataUrl: state.customLogoDataUrl,
+      };
+    }
+
+    function saveManual() {
+      try {
+        localStorage.setItem('cios_toernooi_manual', JSON.stringify(buildSnapshot()));
+        autoSave();
+        state.lastSavedLabel = 'Opgeslagen om ' + new Date().toLocaleTimeString('nl-NL');
+        showToast('Toernooi-instellingen, teams, wissels en scores opgeslagen.');
+        render();
+      } catch (e) { showToast('Opslaan mislukt.'); }
+    }
+
+    function resumeManual(raw) {
+      try {
+        const snap = JSON.parse(raw);
+        if (!snap || !Array.isArray(snap.players) || !snap.settings) throw new Error();
+        state.settings = { ...state.settings, ...snap.settings };
+        state.players = snap.players;
+        state.matches = snap.matches || [];
+        state.safetyNetUsed = !!snap.safetyNetUsed;
+        state.timer = snap.timerState || state.timer;
+        state.timer.isRunning = false;
+        if (snap.customLogoDataUrl) state.customLogoDataUrl = snap.customLogoDataUrl;
+        autoSave();
+        showToast(`Toernooi hervat (${state.players.length} spelers, ${state.matches.length} wedstrijden).`);
+        render();
+      } catch (e) { showToast('Kon momentopname niet hervatten.'); }
+    }
+
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function exportCsv() {
+      if (!state.players.length) return showToast('Voeg eerst spelers toe.');
+      const pMap = Object.fromEntries(state.players.map(p => [p.id, p]));
+      const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const rows = [
+        '\uFEFFTOERNOOI;' + esc(state.settings.tournamentTitle) + ';Organisatie;' + esc(state.settings.organizationName),
+        '',
+        'Ronde;Veld;Wedstrijd;Starttijd;Duur;Bezetting;Team A;Wissels A;Team B;Wissels B;Score A;Score B',
+        ...state.matches.map(m => [
+          m.roundNumber, m.fieldNumber, m.matchNumber, m.plannedStartTime, m.durationMinutes,
+          `${m.activeTeamSize} tegen ${m.activeTeamSize}`,
+          [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])].map(id => pMap[id]?.name || '').join(', '),
+          (m.teamA.substitutePlayerIds || []).length,
+          [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])].map(id => pMap[id]?.name || '').join(', '),
+          (m.teamB.substitutePlayerIds || []).length,
+          m.scoreA ?? '', m.scoreB ?? ''
+        ].map(esc).join(';')),
+        '',
+        'Positie;Speler;Niveau;Laatste team;GS;Extra;W;G;V;Saldo;Punten',
+        ...calculateStandings().map(st => [
+          st.pos, st.player.name, st.player.level, st.team, st.gs, st.extra, st.w, st.g, st.v, st.gd, st.pts
+        ].map(esc).join(';'))
+      ];
+      downloadFile('toernooi_overzicht.csv', rows.join('\r\n'), 'text/csv;charset=utf-8');
+      showToast('CSV geëxporteerd.');
+    }
+
+    function exportAudit() {
+      const a = buildAudit();
+      const lines = [
+        `=== CONTROLEOVERZICHT: ${state.settings.tournamentTitle} ===`,
+        `Organisatie: ${state.settings.organizationName}`,
+        '',
+        '--- WAARSCHUWINGEN ---',
+        ...(a.dupWarnings.length ? a.dupWarnings : ['Geen dubbele deelnames.']),
+        ...(a.distWarns.length ? a.distWarns : ['Gelijke wedstrijdverdeling.']),
+        ...(a.mateWarns.length ? a.mateWarns : ['Geen teamgenoot-waarschuwingen.']),
+        ...(a.oppWarns.length ? a.oppWarns : ['Geen tegenstander-waarschuwingen.']),
+        '',
+        '--- SPELERS ---',
+        ...a.entries.map(e => `${e.player.name} (N${e.player.level}) | GS:${e.gs} Extra:${e.extra} Ptn:${e.pts} | Actief:${e.activeRounds.join(', ') || '-'} | Wissel:${e.subRounds.join(', ') || '-'}`),
+      ];
+      downloadFile('toernooi_controle.txt', lines.join('\n'), 'text/plain;charset=utf-8');
+      showToast('Controlerapport geëxporteerd.');
+    }
+
+    function copySummary() {
+      const pMap = Object.fromEntries(state.players.map(p => [p.id, p]));
+      const lines = [`${state.settings.tournamentTitle} (${state.settings.organizationName})`, ''];
+      state.matches.forEach(m => {
+        const aNames = [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])].map(id => pMap[id]?.name || '').join(', ');
+        const bNames = [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])].map(id => pMap[id]?.name || '').join(', ');
+        lines.push(`R${m.roundNumber} V${m.fieldNumber} (${m.plannedStartTime}): ${m.scoreA ?? '-'} - ${m.scoreB ?? '-'}`);
+        lines.push(`  Team A: ${aNames}`);
+        lines.push(`  Team B: ${bNames}`);
+      });
+      lines.push('', '=== Klassement ===');
+      calculateStandings().forEach(st => lines.push(`${st.pos}. ${st.player.name} — ${st.pts} pnt (${st.gs} GS, saldo ${st.gd})`));
+      navigator.clipboard?.writeText(lines.join('\n'));
+      showToast('Overzicht gekopieerd naar klembord.');
+    }
+
+    function startTimer() {
+      if (state.timer.isRunning) return;
+      if (state.timer.remainingSeconds <= 0) state.timer.remainingSeconds = state.timer.totalSeconds;
+      state.timer.isRunning = true;
+      clearInterval(timerHandle);
+      timerHandle = setInterval(() => {
+        if (!state.timer.isRunning) return;
+        if (state.timer.remainingSeconds <= 1) {
+          state.timer.remainingSeconds = 0;
+          state.timer.isRunning = false;
+          clearInterval(timerHandle);
+          showToast(`Ronde ${state.timer.activeRoundNumber}: speeltijd is afgelopen!`);
+        } else {
+          state.timer.remainingSeconds--;
+        }
+        const disp = document.getElementById('liveTimerVal');
+        if (disp) disp.textContent = formatTimer(state.timer.remainingSeconds);
+      }, 1000);
+      render();
+    }
+
+    function pauseTimer(doRender = true) {
+      state.timer.isRunning = false;
+      clearInterval(timerHandle);
+      if (doRender) render();
+    }
+
+    function resetTimer() {
+      pauseTimer(false);
+      const r = state.matches.reduce((m, x) => Math.max(m, x.roundNumber), state.settings.countingRounds || 1);
+      const sec = effectiveMatchMinutes(r) * 60;
+      state.timer.totalSeconds = sec;
+      state.timer.remainingSeconds = sec;
+      render();
+    }
+
+    function formatTimer(sec) {
+      return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    }
+
+    function renderMatchCard(m, pMap, readOnly) {
+      const renderTeam = (team) => {
+        const allIds = [...team.activePlayerIds, ...(team.substitutePlayerIds || [])];
+        const subs = (team.substitutePlayerIds || []).length;
+        const lvls = allIds.map(id => pMap[id]?.level).filter(Boolean);
+        const avg = lvls.length ? (lvls.reduce((a, b) => a + b, 0) / lvls.length).toFixed(1) : '—';
+        return `
+          <div class="team-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong style="color:var(--cyan-dark)">${team.teamName}</strong>
+              <span class="hint">Gem. N${avg}</span>
+            </div>
+            <div class="hint" style="margin:0 0 6px;font-weight:700">
+              Spelers (${allIds.length}${subs > 0 ? `, incl. ${subs} wissel` : ''}):
+            </div>
+            ${allIds.map(id => {
+              const p = pMap[id];
+              const isEx = (m.extraPlayerIds || []).includes(id);
+              return `<div class="team-player-row">
+                <span>• ${p ? escapeHtml(p.name) : 'Onbekend'}${isEx ? ' (extra)' : ''}</span>
+                ${p ? `<span class="level-tag">N${p.level}</span>` : ''}
+              </div>`;
+            }).join('')}
+          </div>`;
+      };
+
+      return `
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:8px">
+            <div class="btn-group">
+              <span class="pill pill-black">Ronde ${m.roundNumber}</span>
+              <span class="pill pill-cyan">Veld ${m.fieldNumber}</span>
+              <span class="pill pill-ice">Wedstrijd #${m.matchNumber}</span>
+            </div>
+            <span class="hint" style="font-weight:700">${m.plannedStartTime} • ${m.durationMinutes} min</span>
+          </div>
+          <div class="btn-group" style="margin-bottom:6px">
+            <span class="pill pill-ice">Wedstrijdbezetting: ${m.activeTeamSize} tegen ${m.activeTeamSize}</span>
+            ${m.isExtraRound ? `<span class="pill pill-warn">Extra ronde (${(m.extraPlayerIds || []).length})</span>` : ''}
+          </div>
+          <div class="hint" style="font-weight:700">
+            Wisselspelers Team A: ${(m.teamA.substitutePlayerIds || []).length} • Wisselspelers Team B: ${(m.teamB.substitutePlayerIds || []).length}
+          </div>
+          <div class="team-grid">${renderTeam(m.teamA)}${renderTeam(m.teamB)}</div>
+          ${readOnly ? `
+            <div style="text-align:center;padding:10px;border-radius:12px;background:${state.tvMode ? '#0D1117' : 'var(--ice)'};font-size:24px;font-weight:900">
+              Team A &nbsp; ${m.scoreA ?? '—'} : ${m.scoreB ?? '—'} &nbsp; Team B
+            </div>` : `
+            <div class="score-bar">
+              <div class="score-inputs">
+                <input type="number" min="0" id="scA_${m.id}" value="${m.scoreA ?? ''}" placeholder="0" aria-label="Score Team A" />
+                <strong>-</strong>
+                <input type="number" min="0" id="scB_${m.id}" value="${m.scoreB ?? ''}" placeholder="0" aria-label="Score Team B" />
+              </div>
+              <div class="btn-group">
+                ${m.scoreA !== null ? `<span class="pill pill-ok">Opgeslagen (${m.scoreA}-${m.scoreB})</span>` : '<span class="hint">Nog geen uitslag</span>'}
+                ${m.scoreA !== null ? `<button class="btn btn-outline" onclick="clearScore('${m.id}')">Wissen</button>` : ''}
+                <button class="btn btn-primary" onclick="saveScore('${m.id}')">Uitslag opslaan</button>
+              </div>
+            </div>
+            <div class="print-only-score">Uitslag: Team A &nbsp; ${m.scoreA ?? '___'} &nbsp;:&nbsp; ${m.scoreB ?? '___'} &nbsp; Team B</div>`}
+        </div>`;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    window.saveScore = (id) => {
+      const a = document.getElementById('scA_' + id)?.value;
+      const b = document.getElementById('scB_' + id)?.value;
+      if (a === '' || b === '' || Number(a) < 0 || Number(b) < 0) return showToast('Vul voor beide teams een geldige score in.');
+      const m = state.matches.find(x => x.id === id);
+      if (m) { m.scoreA = parseInt(a, 10); m.scoreB = parseInt(b, 10); }
+      autoSave();
+      showToast(`Uitslag (${a}-${b}) opgeslagen.`);
+      render();
+    };
+    window.clearScore = (id) => {
+      const m = state.matches.find(x => x.id === id);
+      if (m) { m.scoreA = null; m.scoreB = null; }
+      autoSave();
+      showToast('Uitslag gewist.');
+      render();
+    };
+
+    function render() {
+      const activeLogo = state.customLogoDataUrl || DEFAULT_CIOS_LOGO;
+      document.body.classList.toggle('tv-dark', state.liveOpen && state.tvMode);
+      document.getElementById('headerLogoImg').src = activeLogo;
+      const fav = document.getElementById('dynamicFavicon');
+      if (fav && fav.href !== activeLogo) fav.href = activeLogo;
+      document.getElementById('hdrOrg').textContent = (state.settings.organizationName || 'CIOS ZUIDWEST-NEDERLAND').toUpperCase();
+      document.getElementById('hdrSub').textContent = `${state.settings.tournamentTitle}${state.lastSavedLabel ? ' • ' + state.lastSavedLabel : ' • Webversie'}`;
+      document.getElementById('mainNav').classList.toggle('hidden', state.liveOpen);
+      document.getElementById('mobileNav').classList.toggle('hidden', state.liveOpen);
+
+      document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === state.tab);
+      });
+
+      const root = document.getElementById('appRoot');
+      const pMap = Object.fromEntries(state.players.map(p => [p.id, p]));
+
+      if (state.liveOpen) {
+        const rounds = [...new Set(state.matches.map(m => m.roundNumber))].sort((a, b) => a - b);
+        const activeR = Math.min(Math.max(1, state.timer.activeRoundNumber), Math.max(1, rounds[rounds.length - 1] || 1));
+        const rMatches = state.matches.filter(m => m.roundNumber === activeR && (!state.timer.activeFieldFilter || m.fieldNumber === state.timer.activeFieldFilter));
+        const standings = calculateStandings();
+        root.innerHTML = `
+          <div class="stack">
+            <div class="card" style="background:var(--header-bg);color:#fff;border-color:var(--cyan)">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
+                <div class="btn-group">
+                  <button class="btn btn-header" id="btnLiveBack">← Terug naar beheer</button>
+                  <button class="btn ${state.tvMode ? 'btn-primary' : 'btn-header'}" id="btnToggleTv">${state.tvMode ? 'TV-modus aan' : 'TV-modus'}</button>
+                  <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
+                </div>
+                <div style="text-align:right">
+                  <div style="font-size:12px;color:var(--cyan);font-weight:800">RONDE ${activeR} • LIVE-WEERGAVE</div>
+                  <div class="timer-display" id="liveTimerVal">${formatTimer(state.timer.remainingSeconds)}</div>
+                  <div class="btn-group" style="justify-content:flex-end">
+                    <button class="btn btn-primary" id="btnTimerToggle">${state.timer.isRunning ? 'Pauzeren' : 'Starten'}</button>
+                    <button class="btn btn-header" id="btnTimerReset">Resetten</button>
+                  </div>
+                </div>
+              </div>
+              <div class="info-box" style="margin-top:12px;margin-bottom:0;background:var(--header-surface);color:#E2E8F0">
+                Deze weergave wordt automatisch vernieuwd en kan geen spelers, scores of instellingen aanpassen.
+              </div>
+              ${rounds.length ? `<div class="btn-group" style="margin-top:10px">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
+            </div>
+            <div class="grid-2">
+              <div class="stack">
+                ${rMatches.length ? rMatches.map(m => renderMatchCard(m, pMap, true)).join('') : '<div class="card">Nog geen wedstrijden ingepland.</div>'}
+              </div>
+              <div class="card">
+                <h3 class="card-title">Actueel Klassement</h3>
+                <table>
+                  <thead><tr><th>#</th><th class="left">Speler</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
+                  <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd}</td><td><strong>${st.pts}</strong></td></tr>`).join('')}</tbody>
+                </table>
+              </div>
+            </div>
+          </div>`;
+        document.getElementById('btnLiveBack').onclick = () => { state.liveOpen = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); };
+        document.getElementById('btnToggleTv').onclick = () => { state.tvMode = !state.tvMode; render(); };
+        document.getElementById('btnToggleFs').onclick = () => {
+          if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+          else document.exitFullscreen?.().catch(() => {});
+        };
+        document.getElementById('btnTimerToggle').onclick = () => state.timer.isRunning ? pauseTimer() : startTimer();
+        document.getElementById('btnTimerReset').onclick = resetTimer;
+        window.setLiveRound = (r) => { state.timer.activeRoundNumber = r; render(); };
+        return;
+      }
+
+      if (state.tab === 'instellingen') {
+        const errs = validateSettingsAndPlayers();
+        const q = state.search.trim().toLowerCase();
+        const filtered = q ? state.players.filter(p => p.name.toLowerCase().includes(q) || String(p.level) === q) : state.players;
+        const dur = effectiveMatchMinutes(state.settings.countingRounds);
+        const transPerRound = effectiveTransitionPerRound(state.settings.countingRounds);
+        const statusPill = state.error
+          ? '<span class="pill" style="background:var(--error-bg);color:var(--error)">Fout</span>'
+          : errs.length
+            ? `<span class="pill pill-warn">${errs.length} aandachtspunt</span>`
+            : '<span class="pill pill-ok">Klaar om te plannen</span>';
+
+        root.innerHTML = `
+          <div class="summary-strip">
+            <div class="btn-group" style="align-items:center">
+              <span class="pill pill-ice">${state.players.length} spelers</span>
+              <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.teamSize} tegen ${state.settings.teamSize}</span>
+              <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.fieldCount} veld(en)</span>
+              <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.countingRounds} rondes</span>
+              <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${dur} min/ronde</span>
+              ${statusPill}
+            </div>
+            <div class="btn-group">
+              <button class="btn btn-outline" id="btnTopSave">Opslaan</button>
+              <button class="btn btn-primary" id="btnTopGenerate">${state.matches.length ? 'Schema opnieuw genereren' : 'Speelschema genereren'}</button>
+            </div>
+          </div>
+
+          ${state.error ? `<div class="banner error"><strong>Fout:</strong> ${escapeHtml(state.error)}</div>` : errs.length ? `<div class="banner warn">${errs.map(escapeHtml).join('<br>')}</div>` : ''}
+          ${state.notices.length ? `<div class="banner ok">${state.notices.map(escapeHtml).join('<br>')}</div>` : ''}
+
+          <div class="grid-2">
+            <div class="stack">
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:8px">
+                  <div>
+                    <h2 class="card-title">Basisinstellingen &amp; Tijd</h2>
+                    <p class="card-sub" style="margin:0">Meest gebruikte instellingen overzichtelijk bij elkaar</p>
+                  </div>
+                  <button class="btn btn-outline" id="btnToggleTeamHelp">${state.showTeamHelp ? 'Verberg uitleg' : 'Uitleg'}</button>
+                </div>
+                ${state.showTeamHelp ? `
+                  <div class="info-box">
+                    Teamgrootte betekent het aantal spelers dat daadwerkelijk tegelijk speelt. Teamgrootte 6 betekent dus 6 tegen 6. Wisselspelers komen boven op de teamgrootte (bijv. 6 actief + 1 wissel = 7 spelers per team).
+                  </div>` : ''}
+                <div class="field-row">
+                  <div>
+                    <label>Aantal spelers</label>
+                    <input type="number" min="0" max="200" id="inPlayerTarget" value="${state.players.length}" />
+                  </div>
+                  <div>
+                    <label>Teamgrootte (actief)</label>
+                    <input type="number" min="1" max="22" id="inTeamSize" value="${state.settings.teamSize}" />
+                  </div>
+                  <div>
+                    <label>Aantal velden</label>
+                    <input type="number" min="1" max="20" id="inFields" value="${state.settings.fieldCount}" />
+                  </div>
+                  <div>
+                    <label>Meetellende rondes</label>
+                    <input type="number" min="1" max="30" id="inRounds" value="${state.settings.countingRounds}" />
+                  </div>
+                </div>
+                <div class="field-row-3">
+                  <div>
+                    <label>Totale tijd (min)</label>
+                    <input type="number" min="1" id="inTotalMin" value="${state.settings.totalTournamentMinutes}" />
+                  </div>
+                  <div>
+                    <label>Wisseltijd (min)</label>
+                    <input type="number" min="0" id="inTransMin" value="${state.settings.totalTransitionMinutes}" />
+                  </div>
+                  <div>
+                    <label>Starttijd (UU:MM)</label>
+                    <input type="text" id="inStartTime" value="${escapeHtml(state.settings.firstRoundStartTime)}" placeholder="09:30" />
+                  </div>
+                </div>
+                <div class="info-box" style="margin-bottom:0;font-weight:700;color:var(--cyan-dark)">
+                  Speelduur: ${dur} min/ronde • Doordraaitijd: ${transPerRound} min • Min. ${state.settings.teamSize * 2} spelers per wedstrijd
+                </div>
+              </div>
+
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px">
+                  <div>
+                    <h2 class="card-title">Ongelijke aantallen afhandelen</h2>
+                    <p class="card-sub" style="margin:0">Verplichte keuze tussen extra ronde of wissels</p>
+                  </div>
+                  <button class="btn btn-outline" id="btnToggleUnevenHelp">${state.showUnevenHelp ? 'Minder info' : 'Details'}</button>
+                </div>
+                <div class="field-row">
+                  <div class="mode-box ${state.settings.unevenMode === 'EXTRA_ROUND' ? 'selected' : ''}" id="modeExtraBox" style="margin-bottom:0">
+                    <strong>Optie 1: Extra ronde</strong>
+                    <div class="hint">Max 1 extra wedstrijd • 0 wissels</div>
+                  </div>
+                  <div class="mode-box ${state.settings.unevenMode === 'SUBSTITUTES' ? 'selected' : ''}" id="modeSubBox" style="margin-bottom:0">
+                    <strong>Optie 2: Wissels in team</strong>
+                    <div class="hint">Wissels boven op teamgrootte</div>
+                  </div>
+                </div>
+                ${state.showUnevenHelp ? `
+                  <div class="info-box" style="margin-top:10px">
+                    ${state.settings.unevenMode === 'EXTRA_ROUND'
+                      ? 'Sommige spelers kunnen maximaal 1 extra wedstrijd spelen. Deze telt niet mee voor spelers die hem als extra spelen, wel voor reguliere spelers. Wissels staan uit (0).'
+                      : `Teamgrootte bepaalt het actieve aantal (${state.settings.teamSize} tegen ${state.settings.teamSize}). Wisselspelers komen boven op de teamgrootte, worden alleen toegevoegd als het nodig is en krijgen dezelfde punten als hun team.`}
+                  </div>` : ''}
+                <div style="background:var(--ice);border:1px solid rgba(11,161,226,0.28);border-radius:12px;padding:12px;margin-top:10px">
+                  ${state.settings.unevenMode === 'EXTRA_ROUND' ? `
+                    <div>
+                      <label>Maximaal extra wedstrijden per speler (0 of 1)</label>
+                      <input type="number" min="0" max="1" id="inMaxExtra" value="${state.settings.maxExtraMatchesPerPlayer}" />
+                    </div>` : `
+                    <div class="field-row" style="margin-bottom:0">
+                      <div>
+                        <label>Maximaal aantal wissels per team</label>
+                        <input type="number" min="0" max="10" id="inMaxSubs" value="${state.settings.maxSubstitutesPerTeam}" />
+                      </div>
+                      <div style="display:flex;align-items:center;gap:8px;padding-top:20px">
+                        <input type="checkbox" id="inSafetyNet" style="width:auto" ${state.settings.allowSafetyNetSubstitute ? 'checked' : ''} />
+                        <label for="inSafetyNet" style="margin:0">Extra wissel als vangnet</label>
+                      </div>
+                    </div>`}
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Toernooi-identiteit &amp; CIOS-logo</h2>
+                <p class="card-sub">Standaard voorzien van het officiële CIOS Zuidwest-Nederland logo</p>
+                <div class="field-row">
+                  <div>
+                    <label>Toernooinaam</label>
+                    <input type="text" id="inTitle" value="${escapeHtml(state.settings.tournamentTitle)}" />
+                  </div>
+                  <div>
+                    <label>Organisatienaam</label>
+                    <input type="text" id="inOrg" value="${escapeHtml(state.settings.organizationName)}" />
+                  </div>
+                </div>
+                <div class="btn-group">
+                  <button class="btn btn-outline" id="btnPickLogo">Eigen logo uploaden</button>
+                  ${state.customLogoDataUrl ? '<button class="btn btn-outline" id="btnResetLogo">Officieel CIOS-logo herstellen</button>' : ''}
+                </div>
+              </div>
+            </div>
+
+            <div class="stack">
+              <div class="card">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px">
+                  <div>
+                    <h2 class="card-title" style="margin:0">Spelersbeheer (${state.players.length})</h2>
+                    <p class="card-sub" style="margin:0">Niveau 1 (laagst) t/m 5 (hoogst) voor gelijke teams</p>
+                  </div>
+                  <div class="btn-group">
+                    <button class="btn btn-outline" id="btnSeed14">Snel 14</button>
+                    ${state.players.length ? '<button class="btn btn-danger" id="btnClearPlayers">Wis lijst</button>' : ''}
+                  </div>
+                </div>
+
+                <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px">
+                  <div class="field-row" style="grid-template-columns:1fr auto;margin-bottom:8px">
+                    <input type="text" id="inNewPlayer" placeholder="Typ naam + Enter om snel toe te voegen..." />
+                    <button class="btn btn-primary" id="btnAddPlayer">+ Voeg toe</button>
+                  </div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
+                    <span class="hint" style="margin:0;font-weight:700">Startniveau:</span>
+                    <div class="lvl-pills" id="newLvlPills">
+                      ${[1,2,3,4,5].map(l => `<button class="lvl-pill ${l === 3 ? 'active' : ''}" data-lvl="${l}">${l}</button>`).join('')}
+                    </div>
+                  </div>
+                </div>
+
+                <div class="field-row" style="grid-template-columns:1fr auto;margin-bottom:10px">
+                  <input type="text" id="inSearch" value="${escapeHtml(state.search)}" placeholder="Zoek speler op naam of niveau..." />
+                  <button class="btn btn-outline" id="btnToggleImportBox">CSV / Excel</button>
+                </div>
+
+                ${state.showImportBox ? `
+                  <div style="background:var(--ice);border-radius:12px;padding:12px;margin-bottom:10px">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+                      <input type="checkbox" id="chkReplaceImport" style="width:auto" ${state.replaceOnImport ? 'checked' : ''} />
+                      <label for="chkReplaceImport" style="margin:0;font-size:12px">Bestaande spelerslijst vervangen bij importeren</label>
+                    </div>
+                    <div class="btn-group" style="margin-bottom:8px">
+                      <button class="btn btn-dark" id="btnImportCsv">CSV / Excel (.xlsx) kiezen</button>
+                      <button class="btn btn-outline" id="btnTogglePaste">Namen / CSV plakken</button>
+                    </div>
+                    <div id="pasteWrap" class="hidden">
+                      <textarea id="inPasteCsv" rows="3" placeholder="Lisa;4&#10;Bram;3"></textarea>
+                      <button class="btn btn-primary" style="margin-top:6px" id="btnConfirmPaste">Geplakte namen importeren</button>
+                    </div>
+                  </div>` : ''}
+
+                <div class="player-list">
+                  ${filtered.length ? filtered.map((p, idx) => `
+                    <div class="player-item">
+                      <span class="player-index">${idx + 1}</span>
+                      <input type="text" value="${escapeHtml(p.name)}" onchange="renamePlayer('${p.id}', this.value)" style="flex:1;min-width:140px" />
+                      <div class="lvl-pills">
+                        ${[1,2,3,4,5].map(l => `<button class="lvl-pill ${p.level === l ? 'active' : ''}" onclick="setPlayerLvl('${p.id}', ${l})">${l}</button>`).join('')}
+                      </div>
+                      <button class="btn btn-danger" onclick="removePlayer('${p.id}')" aria-label="Verwijder speler">✕</button>
+                    </div>`).join('') : '<div class="hint">Geen spelers om te tonen.</div>'}
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Opslag, Delen &amp; Export</h2>
+                <p class="card-sub">Bewaar voortgang lokaal of exporteer als JSON, CSV of controleoverzicht</p>
+                <div class="btn-group">
+                  <button class="btn btn-outline" id="btnSaveManual">Opslaan</button>
+                  <button class="btn btn-outline" id="btnResumeManual">Hervatten</button>
+                  <button class="btn btn-outline" id="btnExportSnap">Momentopname (.json)</button>
+                  <button class="btn btn-outline" id="btnImportSnap">Momentopname hervatten</button>
+                  <button class="btn btn-outline" id="btnExportCsv">CSV-export</button>
+                  <button class="btn btn-outline" id="btnExportAudit">Controle exporteren</button>
+                  <button class="btn btn-outline" id="btnCopySummary">Tekst kopiëren</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sticky-generate-bar">
+            <div>
+              <strong>${state.players.length} spelers • ${state.settings.teamSize}v${state.settings.teamSize} • ${dur} min/ronde</strong>
+              <div style="font-size:12px;color:#CBD5E1">${state.settings.countingRounds} ronde(s) op ${state.settings.fieldCount} veld(en)</div>
+            </div>
+            <button class="btn btn-primary" id="btnGenerate" style="padding:12px 22px;font-size:15px">
+              ${state.matches.length ? 'Schema opnieuw genereren' : 'Speelschema genereren'}
+            </button>
+          </div>`;
+
+        let newLvl = 3;
+        document.querySelectorAll('#newLvlPills .lvl-pill').forEach(btn => {
+          btn.onclick = () => {
+            newLvl = Number(btn.dataset.lvl);
+            document.querySelectorAll('#newLvlPills .lvl-pill').forEach(b => b.classList.toggle('active', Number(b.dataset.lvl) === newLvl));
+          };
+        });
+        document.getElementById('btnToggleTeamHelp').onclick = () => { state.showTeamHelp = !state.showTeamHelp; render(); };
+        document.getElementById('btnToggleUnevenHelp').onclick = () => { state.showUnevenHelp = !state.showUnevenHelp; render(); };
+        document.getElementById('btnToggleImportBox').onclick = () => { state.showImportBox = !state.showImportBox; render(); };
+        document.getElementById('btnTopSave').onclick = saveManual;
+        document.getElementById('btnTopGenerate').onclick = () => generateSchedule(true);
+        document.getElementById('inTitle').oninput = e => { state.settings.tournamentTitle = e.target.value; autoSave(); };
+        document.getElementById('inOrg').oninput = e => { state.settings.organizationName = e.target.value; autoSave(); };
+        document.getElementById('btnPickLogo').onclick = () => document.getElementById('fileLogoInput').click();
+        const resetLogoBtn = document.getElementById('btnResetLogo');
+        if (resetLogoBtn) resetLogoBtn.onclick = () => { state.customLogoDataUrl = null; autoSave(); render(); };
+        document.getElementById('inPlayerTarget').onchange = e => {
+          const t = Math.max(0, Math.min(200, parseInt(e.target.value || '0', 10)));
+          if (t > state.players.length) {
+            for (let i = state.players.length + 1; i <= t; i++) state.players.push({ id: uid(), name: `Speler ${i}`, level: ((i - 1) % 5) + 1 });
+          } else if (t < state.players.length) {
+            state.players = state.players.slice(0, t);
+            state.matches = [];
+          }
+          autoSave(); render();
+        };
+        document.getElementById('inTeamSize').onchange = e => { state.settings.teamSize = Math.max(1, parseInt(e.target.value || '1', 10)); autoSave(); render(); };
+        document.getElementById('inFields').onchange = e => { state.settings.fieldCount = Math.max(1, parseInt(e.target.value || '1', 10)); autoSave(); render(); };
+        document.getElementById('inRounds').onchange = e => { state.settings.countingRounds = Math.max(1, parseInt(e.target.value || '1', 10)); autoSave(); render(); };
+        document.getElementById('inTotalMin').onchange = e => { state.settings.totalTournamentMinutes = Math.max(1, parseInt(e.target.value || '60', 10)); autoSave(); render(); };
+        document.getElementById('inTransMin').onchange = e => { state.settings.totalTransitionMinutes = Math.max(0, parseInt(e.target.value || '0', 10)); autoSave(); render(); };
+        document.getElementById('inStartTime').oninput = e => { state.settings.firstRoundStartTime = e.target.value; autoSave(); };
+        document.getElementById('modeExtraBox').onclick = (e) => {
+          if (e.target.tagName === 'INPUT') return;
+          state.settings.unevenMode = 'EXTRA_ROUND';
+          state.settings.maxSubstitutesPerTeam = 0;
+          state.settings.maxExtraMatchesPerPlayer = 1;
+          autoSave(); render();
+        };
+        document.getElementById('modeSubBox').onclick = (e) => {
+          if (e.target.tagName === 'INPUT') return;
+          state.settings.unevenMode = 'SUBSTITUTES';
+          state.settings.maxExtraMatchesPerPlayer = 0;
+          if (state.settings.maxSubstitutesPerTeam === 0) state.settings.maxSubstitutesPerTeam = 1;
+          autoSave(); render();
+        };
+        const inMaxExtra = document.getElementById('inMaxExtra');
+        if (inMaxExtra) inMaxExtra.onchange = e => { state.settings.maxExtraMatchesPerPlayer = Math.min(1, Math.max(0, parseInt(e.target.value || '0', 10))); autoSave(); render(); };
+        const inMaxSubs = document.getElementById('inMaxSubs');
+        if (inMaxSubs) inMaxSubs.onchange = e => { state.settings.maxSubstitutesPerTeam = Math.max(0, parseInt(e.target.value || '0', 10)); autoSave(); render(); };
+        const inSafetyNet = document.getElementById('inSafetyNet');
+        if (inSafetyNet) inSafetyNet.onchange = e => { state.settings.allowSafetyNetSubstitute = e.target.checked; autoSave(); };
+
+        document.getElementById('btnSeed14').onclick = () => {
+          state.players = Array.from({ length: 14 }, (_, i) => ({ id: uid(), name: `Speler ${i + 1}`, level: (i % 5) + 1 }));
+          state.matches = [];
+          autoSave(); render();
+        };
+        const clearBtn = document.getElementById('btnClearPlayers');
+        if (clearBtn) clearBtn.onclick = () => { state.players = []; state.matches = []; autoSave(); render(); };
+
+        const addNewPlayer = () => {
+          const inp = document.getElementById('inNewPlayer');
+          const nm = inp.value.trim();
+          if (!nm) return showToast('Vul een geldige spelersnaam in.');
+          state.players.push({ id: uid(), name: nm, level: newLvl });
+          autoSave(); render();
+          setTimeout(() => document.getElementById('inNewPlayer')?.focus(), 0);
+        };
+        document.getElementById('btnAddPlayer').onclick = addNewPlayer;
+        document.getElementById('inNewPlayer').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); addNewPlayer(); } };
+
+        const chkReplaceImport = document.getElementById('chkReplaceImport');
+        if (chkReplaceImport) chkReplaceImport.onchange = e => { state.replaceOnImport = e.target.checked; };
+        const btnImportCsv = document.getElementById('btnImportCsv');
+        if (btnImportCsv) btnImportCsv.onclick = () => document.getElementById('fileCsvInput').click();
+        const btnTogglePaste = document.getElementById('btnTogglePaste');
+        if (btnTogglePaste) btnTogglePaste.onclick = () => document.getElementById('pasteWrap').classList.toggle('hidden');
+        const btnConfirmPaste = document.getElementById('btnConfirmPaste');
+        if (btnConfirmPaste) btnConfirmPaste.onclick = () => {
+          const txt = document.getElementById('inPasteCsv').value;
+          const added = parseDelimitedText(txt);
+          if (!added.length) return showToast('Geen spelers gevonden.');
+          applyImportedPlayers(added, 'geplakte tekst');
+        };
+        document.getElementById('inSearch').oninput = e => {
+          const pos = e.target.selectionStart || 0;
+          state.search = e.target.value;
+          render();
+          const inp = document.getElementById('inSearch');
+          if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+        };
+        window.renamePlayer = (id, nm) => {
+          const p = state.players.find(x => x.id === id);
+          if (p && nm.trim()) { p.name = nm.trim(); autoSave(); showToast('Naam gewijzigd (scores behouden).'); }
+        };
+        window.setPlayerLvl = (id, lvl) => {
+          const p = state.players.find(x => x.id === id);
+          if (p) { p.level = lvl; autoSave(); render(); }
+        };
+        window.removePlayer = (id) => {
+          state.players = state.players.filter(x => x.id !== id);
+          state.matches = [];
+          autoSave(); render();
+        };
+        document.getElementById('btnGenerate').onclick = () => generateSchedule(true);
+        document.getElementById('btnSaveManual').onclick = saveManual;
+        document.getElementById('btnResumeManual').onclick = () => {
+          const raw = localStorage.getItem('cios_toernooi_manual') || localStorage.getItem('cios_toernooi_autosave');
+          if (!raw) return showToast('Geen opgeslagen toernooi gevonden.');
+          resumeManual(raw);
+        };
+        document.getElementById('btnExportSnap').onclick = () => downloadFile('toernooi_momentopname.json', JSON.stringify(buildSnapshot(), null, 2), 'application/json');
+        document.getElementById('btnImportSnap').onclick = () => document.getElementById('fileSnapshotInput').click();
+        document.getElementById('btnExportCsv').onclick = exportCsv;
+        document.getElementById('btnExportAudit').onclick = exportAudit;
+        document.getElementById('btnCopySummary').onclick = copySummary;
+      } else if (state.tab === 'speelschema') {
+        const rounds = [...new Set(state.matches.map(m => m.roundNumber))].sort((a, b) => a - b);
+        const vis = state.roundFilter ? state.matches.filter(m => m.roundNumber === state.roundFilter) : state.matches;
+        root.innerHTML = `
+          <div class="stack">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                <div>
+                  <h2 class="card-title">Speelschema &amp; Uitslagen</h2>
+                  <p class="card-sub" style="margin:0">${state.matches.length} wedstrijden over ${rounds.length} ronde(s)</p>
+                </div>
+                <div class="btn-group no-print">
+                  <button class="btn btn-primary" id="btnSchRegen">${state.matches.length ? 'Opnieuw genereren' : 'Schema genereren'}</button>
+                  <button class="btn btn-outline" id="btnSchCsv">CSV-export</button>
+                  <button class="btn btn-outline" id="btnSchPrint">Afdrukken / PDF</button>
+                  <button class="btn btn-outline" id="btnSchCopy">Tekst kopiëren</button>
+                </div>
+              </div>
+              ${rounds.length ? `<div class="btn-group no-print" style="margin-top:12px">
+                <button class="btn ${state.roundFilter === null ? 'btn-primary' : 'btn-outline'}" onclick="setRoundFilter(null)">Alle rondes</button>
+                ${rounds.map(r => `<button class="btn ${state.roundFilter === r ? 'btn-primary' : 'btn-outline'}" onclick="setRoundFilter(${r})">Ronde ${r}</button>`).join('')}
+              </div>` : ''}
+            </div>
+            ${vis.length ? `<div class="grid-2">${vis.map(m => renderMatchCard(m, pMap, false)).join('')}</div>` : '<div class="card">Nog geen wedstrijden gegenereerd. Ga naar Instellingen.</div>'}
+          </div>`;
+        document.getElementById('btnSchRegen').onclick = () => generateSchedule(false);
+        document.getElementById('btnSchCsv').onclick = exportCsv;
+        document.getElementById('btnSchPrint').onclick = () => window.print();
+        document.getElementById('btnSchCopy').onclick = copySummary;
+        window.setRoundFilter = (r) => { state.roundFilter = r; render(); };
+      } else if (state.tab === 'klassement') {
+        const standings = calculateStandings();
+        root.innerHTML = `
+          <div class="stack">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                <div>
+                  <h2 class="card-title">Klassement</h2>
+                  <p class="card-sub" style="margin:0">Winst = 3 pnt, Gelijk = 1 pnt, Verlies = 0 pnt. Wisselspelers krijgen dezelfde uitslag en punten als hun team.</p>
+                </div>
+                <div class="btn-group no-print">
+                  <button class="btn btn-outline" id="btnStCsv">CSV-export</button>
+                  <button class="btn btn-outline" id="btnStPrint">Afdrukken / PDF</button>
+                  <button class="btn btn-outline" id="btnStCopy">Tekst kopiëren</button>
+                </div>
+              </div>
+            </div>
+            <div class="card" style="overflow-x:auto">
+              <table>
+                <thead><tr><th>#</th><th class="left">Speler</th><th class="left">Laatste team</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
+                <tbody>
+                  ${standings.map(st => `<tr>
+                    <td><strong>${st.pos}</strong></td>
+                    <td class="left"><strong>${escapeHtml(st.player.name)}</strong> <span class="level-tag">N${st.player.level}</span></td>
+                    <td class="left">${escapeHtml(st.team)}</td>
+                    <td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td>
+                    <td>${st.gd > 0 ? '+' + st.gd : st.gd} (${st.gf}-${st.ga})</td>
+                    <td><strong style="color:var(--cyan-dark)">${st.pts}</strong></td>
+                  </tr>`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>`;
+        document.getElementById('btnStCsv').onclick = exportCsv;
+        document.getElementById('btnStPrint').onclick = () => window.print();
+        document.getElementById('btnStCopy').onclick = copySummary;
+      } else if (state.tab === 'controle') {
+        const a = buildAudit();
+        root.innerHTML = `
+          <div class="stack">
+            <div class="card">
+              <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+                <div>
+                  <h2 class="card-title">Controlepagina</h2>
+                  <p class="card-sub" style="margin:0">Wordt automatisch bijgewerkt bij iedere wijziging</p>
+                </div>
+                <div class="btn-group">
+                  <button class="btn btn-outline" id="btnAudExp">Controle exporteren</button>
+                  <button class="btn btn-outline" id="btnAudCopy">Tekst kopiëren</button>
+                </div>
+              </div>
+              <div class="btn-group" style="margin-top:10px">
+                <button class="btn ${state.auditSub === 'overzicht' ? 'btn-primary' : 'btn-outline'}" onclick="setAuditSub('overzicht')">Waarschuwingen</button>
+                <button class="btn ${state.auditSub === 'combinatie' ? 'btn-primary' : 'btn-outline'}" onclick="setAuditSub('combinatie')">Combinatiecontrole</button>
+                <button class="btn ${state.auditSub === 'rondes' ? 'btn-primary' : 'btn-outline'}" onclick="setAuditSub('rondes')">Ronde voor ronde</button>
+              </div>
+            </div>
+            ${state.auditSub === 'overzicht' ? `
+              <div class="grid-2">
+                <div class="card">
+                  <h3 class="card-title">Dubbele deelname &amp; Verdeling</h3>
+                  ${a.dupWarnings.length ? a.dupWarnings.map(w => `<div class="banner error">${escapeHtml(w)}</div>`).join('') : '<div class="banner ok">Geen dubbele deelnames gevonden.</div>'}
+                  ${a.distWarns.length ? a.distWarns.map(w => `<div class="banner warn">${escapeHtml(w)}</div>`).join('') : '<div class="banner ok">Meetellende wedstrijden zijn gelijk verdeeld.</div>'}
+                </div>
+                <div class="card">
+                  <h3 class="card-title">Teamgenoten &amp; Tegenstanders</h3>
+                  ${a.mateWarns.length ? a.mateWarns.map(w => `<div class="banner warn">${escapeHtml(w)}</div>`).join('') : '<div class="banner ok">Geen opvallende herhaling van teamgenoten.</div>'}
+                  ${a.oppWarns.length ? a.oppWarns.map(w => `<div class="banner warn">${escapeHtml(w)}</div>`).join('') : '<div class="banner ok">Geen opvallende herhaling van tegenstanders.</div>'}
+                </div>
+              </div>` : state.auditSub === 'combinatie' ? `
+              <div class="grid-2">
+                ${a.entries.map(e => `<div class="card">
+                  <div style="display:flex;justify-content:space-between;align-items:center">
+                    <strong>${escapeHtml(e.player.name)} <span class="level-tag">N${e.player.level}</span></strong>
+                    <strong style="color:var(--cyan-dark)">${e.pts} pnt</strong>
+                  </div>
+                  <div class="hint" style="margin:6px 0">Team: ${escapeHtml(e.team)} • GS: ${e.gs} • Extra: ${e.extra} • ${e.w}W ${e.g}G ${e.v}V</div>
+                  <div style="font-size:13px"><strong>Actief:</strong> ${escapeHtml(e.activeRounds.join(', ') || 'Geen')}</div>
+                  <div style="font-size:13px"><strong>Wissel:</strong> ${escapeHtml(e.subRounds.join(', ') || 'Geen')}</div>
+                  <div style="font-size:13px"><strong>Teamgenoten:</strong> ${escapeHtml(e.mates.join(', ') || '-')}</div>
+                  <div style="font-size:13px"><strong>Tegenstanders:</strong> ${escapeHtml(e.opps.join(', ') || '-')}</div>
+                </div>`).join('')}
+              </div>` : `
+              <div class="grid-2">
+                ${state.matches.map(m => renderMatchCard(m, pMap, true)).join('')}
+              </div>`}
+          </div>`;
+        document.getElementById('btnAudExp').onclick = exportAudit;
+        document.getElementById('btnAudCopy').onclick = copySummary;
+        window.setAuditSub = (sub) => { state.auditSub = sub; render(); };
+      }
+    }
+
+    function isHeaderRow(first, second) {
+      const f = (first || '').trim().toLowerCase();
+      const s = (second || '').trim().toLowerCase();
+      return ['naam', 'speler', 'spelersnaam', 'name', 'player'].includes(f) ||
+        ['niveau', 'level', 'sterkte'].includes(s);
+    }
+
+    function splitCsvLine(line, sep) {
+      const out = [];
+      let cur = '', inQ = false;
+      for (const ch of line) {
+        if (ch === '"') inQ = !inQ;
+        else if (ch === sep && !inQ) { out.push(cur.trim().replace(/^"|"$/g, '')); cur = ''; }
+        else cur += ch;
+      }
+      out.push(cur.trim().replace(/^"|"$/g, ''));
+      return out;
+    }
+
+    function parseDelimitedText(rawText) {
+      const lines = String(rawText || '').replace(/^\uFEFF/, '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return [];
+      const first = lines[0];
+      const counts = [';', ',', '\t'].map(sep => [sep, first.split(sep).length - 1]);
+      counts.sort((a, b) => b[1] - a[1]);
+      const sep = counts[0][1] > 0 ? counts[0][0] : ';';
+      const out = [];
+      lines.forEach((line, idx) => {
+        const parts = splitCsvLine(line, sep);
+        const name = (parts[0] || '').trim();
+        const lvlRaw = (parts[1] || '').trim();
+        if (idx === 0 && isHeaderRow(name, lvlRaw)) return;
+        if (!name) return;
+        const lvl = parseInt(lvlRaw, 10);
+        out.push({ id: uid(), name, level: (lvl >= 1 && lvl <= 5) ? lvl : 3 });
+      });
+      return out;
+    }
+
+    function colRefToIndex(ref) {
+      const letters = String(ref || '').replace(/[^A-Za-z]/g, '').toUpperCase();
+      let col = 0;
+      for (let i = 0; i < letters.length; i++) col = col * 26 + (letters.charCodeAt(i) - 64);
+      return Math.max(0, col - 1);
+    }
+
+    async function inflateRawBytes(bytes) {
+      if (typeof DecompressionStream === 'undefined') {
+        throw new Error('Deze browser ondersteunt geen rechtstreekse .xlsx-import. Sla het bestand op als CSV.');
+      }
+      const ds = new DecompressionStream('deflate-raw');
+      const writer = ds.writable.getWriter();
+      writer.write(bytes);
+      writer.close();
+      const buf = await new Response(ds.readable).arrayBuffer();
+      return new Uint8Array(buf);
+    }
+
+    async function parseXlsxBuffer(buffer) {
+      const view = new DataView(buffer);
+      const u8 = new Uint8Array(buffer);
+      let eocd = -1;
+      for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65558); i--) {
+        if (view.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+      }
+      if (eocd < 0) throw new Error('Ongeldig .xlsx-bestand.');
+      const cdOffset = view.getUint32(eocd + 16, true);
+      const totalEntries = view.getUint16(eocd + 10, true);
+      const dec = new TextDecoder('utf-8');
+      const entries = {};
+      let ptr = cdOffset;
+      for (let e = 0; e < totalEntries && ptr + 46 <= u8.length; e++) {
+        if (view.getUint32(ptr, true) !== 0x02014b50) break;
+        const method = view.getUint16(ptr + 10, true);
+        const compSize = view.getUint32(ptr + 20, true);
+        const nameLen = view.getUint16(ptr + 28, true);
+        const extraLen = view.getUint16(ptr + 30, true);
+        const commentLen = view.getUint16(ptr + 32, true);
+        const localOff = view.getUint32(ptr + 42, true);
+        const name = dec.decode(u8.subarray(ptr + 46, ptr + 46 + nameLen)).toLowerCase();
+        ptr += 46 + nameLen + extraLen + commentLen;
+        if (name === 'xl/sharedstrings.xml' || name === 'xl/worksheets/sheet1.xml' || (!entries.sheet && name.startsWith('xl/worksheets/sheet') && name.endsWith('.xml'))) {
+          const lNameLen = view.getUint16(localOff + 26, true);
+          const lExtraLen = view.getUint16(localOff + 28, true);
+          const dataStart = localOff + 30 + lNameLen + lExtraLen;
+          const compBytes = u8.subarray(dataStart, dataStart + compSize);
+          const plain = method === 0 ? compBytes : method === 8 ? await inflateRawBytes(compBytes) : null;
+          if (!plain) throw new Error('Niet-ondersteunde ZIP-compressie in .xlsx.');
+          if (name === 'xl/sharedstrings.xml') entries.shared = dec.decode(plain);
+          else if (name === 'xl/worksheets/sheet1.xml' || !entries.sheet) entries.sheet = dec.decode(plain);
+        }
+      }
+      if (!entries.sheet) throw new Error('Geen geldig werkblad gevonden in .xlsx.');
+      const domParser = new DOMParser();
+      const sharedStrings = [];
+      if (entries.shared) {
+        const sDoc = domParser.parseFromString(entries.shared, 'text/xml');
+        sDoc.querySelectorAll('si').forEach(si => {
+          const tNodes = si.querySelectorAll('t');
+          let txt = '';
+          tNodes.forEach(t => { txt += t.textContent || ''; });
+          sharedStrings.push(txt);
+        });
+      }
+      const wDoc = domParser.parseFromString(entries.sheet, 'text/xml');
+      const out = [];
+      const rowEls = wDoc.querySelectorAll('row');
+      rowEls.forEach((rowEl, rIdx) => {
+        const cells = [];
+        rowEl.querySelectorAll('c').forEach(c => {
+          const col = c.getAttribute('r') ? colRefToIndex(c.getAttribute('r')) : cells.length;
+          const t = c.getAttribute('t');
+          let val = '';
+          if (t === 'inlineStr') {
+            c.querySelectorAll('t').forEach(tn => { val += tn.textContent || ''; });
+          } else {
+            const vEl = c.querySelector('v');
+            const raw = vEl ? vEl.textContent || '' : '';
+            val = t === 's' ? (sharedStrings[parseInt(raw, 10)] || '') : raw;
+          }
+          cells[col] = val.trim();
+        });
+        const name = (cells[0] || '').trim();
+        const lvlRaw = (cells[1] || '').trim();
+        if (rIdx === 0 && isHeaderRow(name, lvlRaw)) return;
+        if (!name) return;
+        const lvl = Math.round(parseFloat(lvlRaw));
+        out.push({ id: uid(), name, level: (lvl >= 1 && lvl <= 5) ? lvl : 3 });
+      });
+      return out;
+    }
+
+    function applyImportedPlayers(added, sourceLabel) {
+      if (state.replaceOnImport) {
+        state.players = added;
+        state.matches = [];
+        showToast(`${added.length} spelers geïmporteerd uit ${sourceLabel}.`);
+      } else {
+        state.players = [...state.players, ...added];
+        showToast(`${added.length} spelers toegevoegd vanuit ${sourceLabel}.`);
+      }
+      autoSave();
+      render();
+    }
+
+    // Event bindings voor statische shell
+    document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(btn => {
+      btn.onclick = () => { state.tab = btn.dataset.tab; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+    });
+    document.getElementById('btnHeaderSave').onclick = saveManual;
+    document.getElementById('btnOpenLive').onclick = () => { state.liveOpen = true; render(); };
+    document.getElementById('logoBadge').onclick = () => document.getElementById('fileLogoInput').click();
+    document.getElementById('fileLogoInput').onchange = (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { state.customLogoDataUrl = r.result; autoSave(); showToast('Eigen logo ingesteld.'); render(); };
+      r.readAsDataURL(f);
+    };
+    document.getElementById('fileCsvInput').onchange = async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      const lower = f.name.toLowerCase();
+      if (lower.endsWith('.xls')) {
+        return showToast('Oud .xls-formaat wordt niet ondersteund. Sla op als .xlsx of .csv.');
+      }
+      try {
+        if (lower.endsWith('.xlsx')) {
+          const buf = await f.arrayBuffer();
+          const added = await parseXlsxBuffer(buf);
+          if (!added.length) return showToast('Geen geldige spelers gevonden in Excel (.xlsx).');
+          applyImportedPlayers(added, 'Excel (.xlsx)');
+        } else {
+          const text = await f.text();
+          const added = parseDelimitedText(text);
+          if (!added.length) return showToast('Geen geldige spelers gevonden in CSV.');
+          applyImportedPlayers(added, 'CSV');
+        }
+      } catch (err) {
+        showToast(err?.message || 'Importeren mislukt.');
+      }
+    };
+    document.getElementById('fileSnapshotInput').onchange = (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      const r = new FileReader();
+      r.onload = () => resumeManual(r.result);
+      r.readAsText(f);
+    };
+
+    /*__INITIAL_SNAPSHOT_MARKER__*/
+
+    try {
+      const pre = window.__INITIAL_SNAPSHOT__;
+      if (pre && Array.isArray(pre.players) && pre.settings) {
+        const preSig = `${pre.savedAtIso || ''}|${pre.players.length}|${(pre.matches || []).length}`;
+        if (localStorage.getItem('cios_toernooi_preload_sig') !== preSig) {
+          resumeManual(JSON.stringify(pre));
+          localStorage.setItem('cios_toernooi_preload_sig', preSig);
+          if ((pre.matches || []).length > 0) state.tab = 'speelschema';
+        } else {
+          const auto = localStorage.getItem('cios_toernooi_autosave');
+          if (auto) resumeManual(auto);
+        }
+      } else {
+        const auto = localStorage.getItem('cios_toernooi_autosave');
+        if (auto) resumeManual(auto);
+      }
+    } catch (e) {}
+    render();
+  </script>
+</body>
+</html>
