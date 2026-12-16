@@ -24,8 +24,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -38,18 +41,27 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.components.CiosLogoBadge
@@ -453,6 +465,8 @@ fun LiveTvScreen(
                   TvFieldOverviewCard(
                     match = match,
                     playerById = playerById,
+                    onSaveScore = onSaveScore,
+                    onClearScore = onClearScore,
                     modifier = Modifier.weight(1f),
                   )
                 }
@@ -567,8 +581,16 @@ fun LiveTvScreen(
 private fun TvFieldOverviewCard(
   match: com.example.model.Match,
   playerById: Map<String, com.example.model.Player>,
+  onSaveScore: (matchId: String, scoreA: Int?, scoreB: Int?) -> Unit,
+  onClearScore: (matchId: String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  var scoreAText by remember(match.id, match.scoreA) {
+    mutableStateOf(match.scoreA?.toString() ?: "")
+  }
+  var scoreBText by remember(match.id, match.scoreB) {
+    mutableStateOf(match.scoreB?.toString() ?: "")
+  }
   val hasScore = match.scoreA != null && match.scoreB != null
   val extraSet = match.extraPlayerIds.toSet()
   Surface(
@@ -670,6 +692,104 @@ private fun TvFieldOverviewCard(
               }
             }
           }
+        }
+      }
+
+      HorizontalDivider(color = Color(0xFF334155))
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        OutlinedTextField(
+          value = scoreAText,
+          onValueChange = { scoreAText = it.filter(Char::isDigit).take(3) },
+          singleLine = true,
+          placeholder = { Text("0", textAlign = TextAlign.Center, color = Color(0xFF64748B)) },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          textStyle =
+            MaterialTheme.typography.titleMedium.copy(
+              fontFamily = JetBrainsMono,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              color = Color.White,
+            ),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = CiosHeaderBlack,
+              unfocusedContainerColor = CiosHeaderBlack,
+              focusedBorderColor = CiosCyan,
+              unfocusedBorderColor = Color(0xFF475569),
+              cursorColor = CiosCyan,
+            ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.width(72.dp).testTag("tv_score_a_${match.matchNumber}"),
+        )
+        Text(
+          text = "-",
+          style = MaterialTheme.typography.titleMedium.copy(fontFamily = JetBrainsMono),
+          color = Color(0xFF94A3B8),
+        )
+        OutlinedTextField(
+          value = scoreBText,
+          onValueChange = { scoreBText = it.filter(Char::isDigit).take(3) },
+          singleLine = true,
+          placeholder = { Text("0", textAlign = TextAlign.Center, color = Color(0xFF64748B)) },
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+          textStyle =
+            MaterialTheme.typography.titleMedium.copy(
+              fontFamily = JetBrainsMono,
+              fontWeight = FontWeight.Bold,
+              textAlign = TextAlign.Center,
+              color = Color.White,
+            ),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = CiosHeaderBlack,
+              unfocusedContainerColor = CiosHeaderBlack,
+              focusedBorderColor = CiosCyan,
+              unfocusedBorderColor = Color(0xFF475569),
+              cursorColor = CiosCyan,
+            ),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.width(72.dp).testTag("tv_score_b_${match.matchNumber}"),
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        if (hasScore) {
+          TextButton(
+            onClick = {
+              scoreAText = ""
+              scoreBText = ""
+              onClearScore(match.id)
+            },
+            modifier = Modifier.testTag("tv_clear_score_${match.matchNumber}"),
+          ) {
+            Icon(
+              imageVector = Icons.Default.DeleteOutline,
+              contentDescription = "Uitslag wissen",
+              tint = Color(0xFFCBD5E1),
+              modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("Wis", color = Color(0xFFCBD5E1))
+          }
+        }
+        Button(
+          onClick = {
+            onSaveScore(match.id, scoreAText.toIntOrNull(), scoreBText.toIntOrNull())
+          },
+          colors = ButtonDefaults.buttonColors(containerColor = CiosCyan),
+          shape = RoundedCornerShape(10.dp),
+          modifier = Modifier.testTag("tv_save_score_${match.matchNumber}"),
+        ) {
+          Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+          )
+          Spacer(modifier = Modifier.width(4.dp))
+          Text("Opslaan")
         }
       }
     }

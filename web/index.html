@@ -183,6 +183,35 @@
       padding: 2px 0;
       color: #F8FAFC;
     }
+    .tv-score-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      border-top: 1px solid #334155;
+      padding-top: 10px;
+      margin-top: 2px;
+    }
+    .tv-score-bar .score-inputs input {
+      width: 60px;
+      padding: 7px 6px;
+      background: #0D1117;
+      color: #fff;
+      border: 1px solid #475569;
+      border-radius: 9px;
+      text-align: center;
+      font-weight: 800;
+      font-size: 16px;
+    }
+    .tv-score-bar .score-inputs input:focus {
+      outline: 2px solid var(--cyan);
+      border-color: var(--cyan);
+    }
+    body.tv-dark .btn-outline {
+      border-color: #475569;
+      color: #E2E8F0;
+    }
     @media (max-width: 700px) {
       .header { padding: 10px 14px; }
       .brand-title { font-size: 16px; }
@@ -1564,11 +1593,22 @@
               <span class="tv-field-badge">VELD ${m.fieldNumber}</span>
               <span style="font-size:13px;font-weight:700;color:#CBD5E1">${m.plannedStartTime} • ${m.durationMinutes} min</span>
             </div>
-            <span class="pill" style="background:${hasScore ? '#065F46' : '#0D1117'};color:#fff;border:1px solid ${hasScore ? '#10B981' : '#334155'};font-size:14px">
-              ${hasScore ? `${m.scoreA} : ${m.scoreB}` : `${m.activeTeamSize}v${m.activeTeamSize}`}
+            <span class="pill" style="background:${hasScore ? '#065F46' : '#0D1117'};color:#fff;border:1px solid ${hasScore ? '#10B981' : '#334155'};font-size:13px">
+              ${hasScore ? `Opgeslagen (${m.scoreA}-${m.scoreB})` : `${m.activeTeamSize}v${m.activeTeamSize}`}
             </span>
           </div>
           <div class="team-grid" style="margin:0;flex:1">${renderTvTeam(m.teamA)}${renderTvTeam(m.teamB)}</div>
+          <div class="tv-score-bar">
+            <div class="score-inputs">
+              <input type="number" min="0" id="scA_${m.id}" value="${m.scoreA ?? ''}" placeholder="0" aria-label="Score Team A Veld ${m.fieldNumber}" />
+              <strong style="color:#94A3B8">-</strong>
+              <input type="number" min="0" id="scB_${m.id}" value="${m.scoreB ?? ''}" placeholder="0" aria-label="Score Team B Veld ${m.fieldNumber}" />
+            </div>
+            <div class="btn-group">
+              ${hasScore ? `<button class="btn btn-outline" style="padding:7px 10px;font-size:12px;min-height:36px" onclick="clearScore('${m.id}')">Wis</button>` : ''}
+              <button class="btn btn-primary" style="padding:7px 12px;font-size:12px;min-height:36px" onclick="saveScore('${m.id}')">Opslaan</button>
+            </div>
+          </div>
         </div>`;
     }
 
