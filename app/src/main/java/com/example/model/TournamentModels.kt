@@ -22,7 +22,7 @@ data class TournamentSettings(
   val fieldCount: Int = 1,
   val countingRounds: Int = 4,
   val totalTournamentMinutes: Int = 60,
-  val totalTransitionMinutes: Int = 12,
+  val totalTransitionMinutes: Int = 3,
   val firstRoundStartTime: String = "09:30",
   val unevenMode: UnevenHandlingMode = UnevenHandlingMode.SUBSTITUTES,
   val maxExtraMatchesPerPlayer: Int = 0, // Harde bovengrens = 1 in EXTRA_ROUND, 0 in SUBSTITUTES
@@ -31,14 +31,16 @@ data class TournamentSettings(
 ) {
   fun effectiveMatchDurationMinutes(totalRoundsGenerated: Int = countingRounds): Int {
     val rounds = totalRoundsGenerated.coerceAtLeast(1)
-    val playMinutes = (totalTournamentMinutes - totalTransitionMinutes).coerceAtLeast(rounds)
+    val transitions = (rounds - 1).coerceAtLeast(0)
+    val usedTransitionMinutes = transitions * totalTransitionMinutes.coerceAtLeast(0)
+    val playMinutes = (totalTournamentMinutes - usedTransitionMinutes).coerceAtLeast(rounds)
     return (playMinutes / rounds).coerceAtLeast(1)
   }
 
   fun effectiveTransitionPerRoundMinutes(totalRoundsGenerated: Int = countingRounds): Int {
     val rounds = totalRoundsGenerated.coerceAtLeast(1)
     if (rounds <= 1) return 0
-    return (totalTransitionMinutes / (rounds - 1).coerceAtLeast(1)).coerceAtLeast(0)
+    return totalTransitionMinutes.coerceAtLeast(0)
   }
 }
 

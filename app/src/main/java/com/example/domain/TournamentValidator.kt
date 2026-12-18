@@ -27,10 +27,13 @@ object TournamentValidator {
       errors += "Totale toernooitijd moet groter dan 0 minuten zijn."
     }
     if (settings.totalTransitionMinutes < 0) {
-      errors += "Totale wisseltijd mag niet negatief zijn."
+      errors += "Wisseltijd mag niet negatief zijn."
     }
-    if (settings.totalTransitionMinutes >= settings.totalTournamentMinutes) {
-      errors += "Totale wisseltijd moet kleiner zijn dan de totale toernooitijd zodat er speeltijd overblijft."
+    val transitionsCount = (settings.countingRounds - 1).coerceAtLeast(0)
+    val totalTransitionUsed = transitionsCount * settings.totalTransitionMinutes.coerceAtLeast(0)
+    if (settings.totalTournamentMinutes - totalTransitionUsed < settings.countingRounds.coerceAtLeast(1)) {
+      errors +=
+        "Totale wisseltijd ($transitionsCount × ${settings.totalTransitionMinutes} min = $totalTransitionUsed min) laat te weinig speeltijd over binnen ${settings.totalTournamentMinutes} minuten."
     }
     if (settings.firstRoundStartTime.isNotBlank() && !isValidTimeHhMm(settings.firstRoundStartTime)) {
       errors += "Starttijd van de eerste ronde moet een geldig tijdstip zijn (bijv. 09:30)."
