@@ -12,6 +12,7 @@ object TournamentValidator {
     settings: TournamentSettings,
     players: List<Player>,
   ): List<String> {
+    val activePlayers = players.filter { !it.isWithdrawn }
     val errors = mutableListOf<String>()
 
     if (settings.teamSize < 1) {
@@ -58,23 +59,23 @@ object TournamentValidator {
       }
     }
 
-    if (players.any { it.name.isBlank() }) {
+    if (activePlayers.any { it.name.isBlank() }) {
       errors += "Alle spelers moeten een geldige naam hebben."
     }
-    if (players.any { it.level !in 1..5 }) {
+    if (activePlayers.any { it.level !in 1..5 }) {
       errors += "Het niveau van elke speler moet tussen 1 en 5 liggen."
     }
     val requiredForOneMatch = settings.teamSize.coerceAtLeast(1) * 2
-    if (players.size < requiredForOneMatch) {
+    if (activePlayers.size < requiredForOneMatch) {
       errors +=
-        "Er zijn $requiredForOneMatch spelers nodig voor één wedstrijd met teamgrootte ${settings.teamSize}, maar er zijn slechts ${players.size} spelers beschikbaar."
+        "Er zijn $requiredForOneMatch actieve spelers nodig voor één wedstrijd met teamgrootte ${settings.teamSize}, maar er zijn slechts ${activePlayers.size} actieve spelers beschikbaar."
     } else if (settings.unevenMode == UnevenHandlingMode.SUBSTITUTES &&
       settings.teamSize >= 1 &&
       settings.fieldCount >= 1 &&
       settings.countingRounds >= 1 &&
       settings.maxSubstitutesPerTeam >= 0
     ) {
-      val n = players.size
+      val n = activePlayers.size
       val matchMin = settings.teamSize * 2
       val fieldsPerRound = minOf(settings.fieldCount, n / matchMin).coerceAtLeast(1)
       val effMaxSubs =

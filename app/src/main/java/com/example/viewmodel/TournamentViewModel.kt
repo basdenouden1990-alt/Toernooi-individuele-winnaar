@@ -191,6 +191,12 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
     _uiState.update { it.copy(playerSearchQuery = query) }
   }
 
+  private fun computeLockedUntilRound(state: TournamentUiState): Int {
+    val lastScoredRound = state.matches.filter { it.hasScore }.maxOfOrNull { it.roundNumber } ?: 0
+    val runningRound = if (state.timerState.isRunning) state.timerState.activeRoundNumber else 0
+    return maxOf(lastScoredRound, runningRound)
+  }
+
   fun addPlayer(name: String, level: Int) {
     val trimmed = name.trim()
     if (trimmed.isEmpty()) {
@@ -200,44 +206,171 @@ class TournamentViewModel(application: Application) : AndroidViewModel(applicati
     val validLevel = level.coerceIn(1, 5)
     val newPlayer = Player(id = UUID.randomUUID().toString(), name = trimmed, level = validLevel)
     _uiState.update { current ->
-      recomputeDerivedState(
-        current.copy(
-          players = current.players + newPlayer,
-          schedulerError = null,
-          statusMessage = "Speler '$trimmed' (niveau $validLevel) toegevoegd.",
+      val updatedPlayers = current.players + newPlayer
+      if (current.matches.isEmpty()) {
+        recomputeDerivedState(
+          current.copy(
+            players = updatedPlayers,
+            schedulerError = null,
+            statusMessage = "Speler '$trimmed' (niveau $validLevel) toegevoegd.",
+          )
         )
-      )
+      } else {
+        val lockedUntil = computeLockedUntilRound(current)
+        when (
+          val res =
+            TournamentScheduler.rescheduleRemainingRounds(
+              settings = current.settings,
+              players = updatedPlayers,
+              existingMatches = current.matches,
+              lockedUntilRound = lockedUntil,
+            )
+        ) {
+          is ScheduleResult.Failure ->
+            current.copy(statusMessage = res.errorMessage)
+          is ScheduleResult.Success -> {
+            val totalRounds = res.matches.maxOfOrNull { it.roundNumber } ?: current.settings.countingRounds
+            val newSec = current.settings.effectiveMatchDurationMinutes(totalRounds) * 60
+            val nextTimer =
+              if (lockedUntil == 0 && !current.timerState.isRunning) {
+                current.timerState.copy(totalSeconds = newSec, remainingSeconds = newSec)
+              } else {
+                current.timerState
+              }
+            val addedCount =
+              res.matches.count { m ->
+                newPlayer.id in m.teamA.allPlayerIds || newPlayer.id in m.teamB.allPlayerIds
+              }
+            recomputeDerivedState(
+              current.copy(
+                players = updatedPlayers,
+                matches = res.matches,
+                safetyNetUsed = res.safetyNetUsed,
+                schedulerNotices = res.notices,
+                timerState = nextTimer,
+                schedulerError = null,
+                statusMessage =
+                  if (addedCount > 0) {
+                    "Speler '$trimmed' toegevoegd ($addedCount wedstrijd(en) ingepland in de resterende rondes)."
+                  } else {
+                    "Speler '$trimmed' toegevoegd. ${res.notices.firstOrNull() ?: ""}"
+                  },
+              )
+            )
+          }
+        }
+      }
     }
     autoSaveAsync()
   }
 
   fun removePlayer(playerId: String) {
     _uiState.update { current ->
-      val removed = current.players.find { it.id == playerId }
-      val nextPlayers = current.players.filterNot { it.id == playerId }
-      val nextMatches =
-        if (current.matches.any { m ->
-            playerId in m.teamA.allPlayerIds || playerId in m.teamB.allPlayerIds
-          }
-        ) {
-          // Schema bevatte verwijderde speler: markeer leeg zodat gebruiker opnieuw genereert
-          emptyList()
-        } else {
-          current.matches
-        }
-      recomputeDerivedState(
-        current.copy(
-          players = nextPlayers,
-          matches = nextMatches,
-          schedulerError = null,
-          statusMessage =
-            if (nextMatches.isEmpty() && current.matches.isNotEmpty()) {
-              "Speler '${removed?.name ?: ""}' verwijderd. Genereer het speelschema opnieuw."
-            } else {
-              "Speler '${removed?.name ?: ""}' verwijderd."
-            },
+      val target = current.players.find { it.id == playerId } ?: return@update current
+      if (current.matches.isEmpty()) {
+        val nextPlayers = current.players.filterNot { it.id == playerId }
+        return@update recomputeDerivedState(
+          current.copy(
+            players = nextPlayers,
+            schedulerError = null,
+            statusMessage = "Speler '${target.name}' verwijderd.",
+          )
         )
-      )
+      }
+
+      val lockedUntil = computeLockedUntilRound(current)
+      val lockedMatches = current.matches.filter { it.roundNumber <= lockedUntil }
+      val playedLockedMatch =
+        lockedMatches.any { m ->
+          playerId in m.teamA.allPlayerIds || playerId in m.teamB.allPlayerIds
+        }
+
+      val nextPlayers =
+        if (playedLockedMatch) {
+          current.players.map { if (it.id == playerId) it.copy(isWithdrawn = true) else it }
+        } else {
+          current.players.filterNot { it.id == playerId }
+        }
+
+      when (
+        val res =
+          TournamentScheduler.rescheduleRemainingRounds(
+            settings = current.settings,
+            players = nextPlayers,
+            existingMatches = current.matches,
+            lockedUntilRound = lockedUntil,
+          )
+      ) {
+        is ScheduleResult.Failure ->
+          current.copy(statusMessage = res.errorMessage)
+        is ScheduleResult.Success -> {
+          val totalRounds = res.matches.maxOfOrNull { it.roundNumber } ?: current.settings.countingRounds
+          val newSec = current.settings.effectiveMatchDurationMinutes(totalRounds) * 60
+          val nextTimer =
+            if (lockedUntil == 0 && !current.timerState.isRunning) {
+              current.timerState.copy(totalSeconds = newSec, remainingSeconds = newSec)
+            } else {
+              current.timerState
+            }
+          recomputeDerivedState(
+            current.copy(
+              players = nextPlayers,
+              matches = res.matches,
+              safetyNetUsed = res.safetyNetUsed,
+              schedulerNotices = res.notices,
+              timerState = nextTimer,
+              schedulerError = null,
+              statusMessage =
+                if (playedLockedMatch) {
+                  "Speler '${target.name}' uit het schema gehaald (gespeelde stand blijft behouden)."
+                } else {
+                  "Speler '${target.name}' verwijderd en resterende rondes aangepast."
+                },
+            )
+          )
+        }
+      }
+    }
+    autoSaveAsync()
+  }
+
+  fun reactivatePlayer(playerId: String) {
+    _uiState.update { current ->
+      val target = current.players.find { it.id == playerId } ?: return@update current
+      if (!target.isWithdrawn) return@update current
+      val nextPlayers = current.players.map { if (it.id == playerId) it.copy(isWithdrawn = false) else it }
+      if (current.matches.isEmpty()) {
+        return@update recomputeDerivedState(
+          current.copy(
+            players = nextPlayers,
+            statusMessage = "Speler '${target.name}' opnieuw actief gezet.",
+          )
+        )
+      }
+      val lockedUntil = computeLockedUntilRound(current)
+      when (
+        val res =
+          TournamentScheduler.rescheduleRemainingRounds(
+            settings = current.settings,
+            players = nextPlayers,
+            existingMatches = current.matches,
+            lockedUntilRound = lockedUntil,
+          )
+      ) {
+        is ScheduleResult.Failure ->
+          current.copy(statusMessage = res.errorMessage)
+        is ScheduleResult.Success ->
+          recomputeDerivedState(
+            current.copy(
+              players = nextPlayers,
+              matches = res.matches,
+              safetyNetUsed = res.safetyNetUsed,
+              schedulerNotices = res.notices,
+              schedulerError = null,
+              statusMessage = "Speler '${target.name}' weer ingedeeld in de resterende rondes.",
+            )
+          )
+      }
     }
     autoSaveAsync()
   }

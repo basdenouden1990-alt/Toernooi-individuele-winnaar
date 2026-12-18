@@ -257,4 +257,147 @@ class TournamentSchedulerTest {
     val result = TournamentScheduler.generateSchedule(settings, players, seed = 5L)
     assertTrue(result is ScheduleResult.Failure)
   }
+
+  @Test
+  fun `adding late player after round 1 gives remaining rounds without reducing existing players`() {
+    val players = makePlayers(12)
+    val settings =
+      TournamentSettings(
+        teamSize = 6,
+        fieldCount = 1,
+        countingRounds = 3,
+        unevenMode = UnevenHandlingMode.SUBSTITUTES,
+        maxSubstitutesPerTeam = 1,
+        allowSafetyNetSubstitute = false,
+      )
+    val initial = (TournamentScheduler.generateSchedule(settings, players, seed = 11L) as ScheduleResult.Success).matches
+    val round1WithScore = initial.filter { it.roundNumber == 1 }.map { it.copy(scoreA = 2, scoreB = 1) }
+    val existingWithScores = round1WithScore + initial.filter { it.roundNumber > 1 }
+
+    val latePlayer = Player(id = "p13", name = "Laatkomer 13", level = 3)
+    val updatedPlayers = players + latePlayer
+
+    val res =
+      TournamentScheduler.rescheduleRemainingRounds(
+        settings = settings,
+        players = updatedPlayers,
+        existingMatches = existingWithScores,
+        lockedUntilRound = 1,
+        seed = 21L,
+      )
+    assertTrue(res is ScheduleResult.Success)
+    val finalMatches = (res as ScheduleResult.Success).matches
+
+    // Ronde 1 blijft exact ongewijzigd incl. scores
+    assertEquals(round1WithScore, finalMatches.filter { it.roundNumber == 1 })
+
+    // Alle 12 oorspronkelijke spelers behouden exact 3 wedstrijden; nieuwe speler speelt in rondes 2 en 3 (2 wedstrijden)
+    players.forEach { p ->
+      val count = finalMatches.count { p.id in it.teamA.allPlayerIds || p.id in it.teamB.allPlayerIds }
+      assertEquals(3, count)
+    }
+    val lateCount = finalMatches.count { latePlayer.id in it.teamA.allPlayerIds || latePlayer.id in it.teamB.allPlayerIds }
+    assertEquals(2, lateCount)
+  }
+
+  @Test
+  fun `withdrawing player after round 1 removes from remaining rounds and preserves standings`() {
+    val players = makePlayers(14)
+    val settings =
+      TournamentSettings(
+        teamSize = 6,
+        fieldCount = 1,
+        countingRounds = 3,
+        unevenMode = UnevenHandlingMode.SUBSTITUTES,
+        maxSubstitutesPerTeam = 1,
+        allowSafetyNetSubstitute = false,
+      )
+    val initial = (TournamentScheduler.generateSchedule(settings, players, seed = 17L) as ScheduleResult.Success).matches
+    val round1WithScore = initial.filter { it.roundNumber == 1 }.map { it.copy(scoreA = 3, scoreB = 0) }
+    val existingWithScores = round1WithScore + initial.filter { it.roundNumber > 1 }
+
+    val withdrawnId = "p1"
+    val nextPlayers = players.map { if (it.id == withdrawnId) it.copy(isWithdrawn = true) else it }
+
+    val res =
+      TournamentScheduler.rescheduleRemainingRounds(
+        settings = settings,
+        players = nextPlayers,
+        existingMatches = existingWithScores,
+        lockedUntilRound = 1,
+        seed = 31L,
+      )
+    assertTrue(res is ScheduleResult.Success)
+    val finalMatches = (res as ScheduleResult.Success).matches
+
+    // Ronde 1 behouden; in rondes 2+ komt uitgeschreven speler niet meer voor
+    assertEquals(round1WithScore, finalMatches.filter { it.roundNumber == 1 })
+    assertTrue(
+      finalMatches.filter { it.roundNumber > 1 }.none {
+        withdrawnId in it.teamA.allPlayerIds || withdrawnId in it.teamB.allPlayerIds
+      }
+    )
+
+    // Alle wedstrijden blijven 6v6 actief met max 1 wissel per team
+    finalMatches.forEach { m ->
+      assertEquals(6, m.teamA.activePlayerIds.size)
+      assertEquals(6, m.teamB.activePlayerIds.size)
+      assertTrue(m.teamA.substitutePlayerIds.size <= 1)
+      assertTrue(m.teamB.substitutePlayerIds.size <= 1)
+    }
+
+    // Overgebleven spelers spelen nog steeds hun resterende wedstrijden; uitgeschreven speler staat in het klassement
+    val standings = StandingsCalculator.calculate(nextPlayers, finalMatches)
+    val withdrawnStanding = standings.first { it.player.id == withdrawnId }
+    assertEquals(1, withdrawnStanding.playedCounting)
+  }
+
+  @Test
+  fun `withdrawing player in extra round mode obeys zero substitutes and active teamSize`() {
+    val players = makePlayers(14)
+    val settings =
+      TournamentSettings(
+        teamSize = 6,
+        fieldCount = 1,
+        countingRounds = 3,
+        unevenMode = UnevenHandlingMode.EXTRA_ROUND,
+        maxExtraMatchesPerPlayer = 1,
+        maxSubstitutesPerTeam = 0,
+      )
+    val initial = (TournamentScheduler.generateSchedule(settings, players, seed = 44L) as ScheduleResult.Success).matches
+    val round1WithScore = initial.filter { it.roundNumber == 1 }.map { it.copy(scoreA = 1, scoreB = 1) }
+    val existingWithScores = round1WithScore + initial.filter { it.roundNumber > 1 }
+
+    val withdrawnId = "p2"
+    val nextPlayers = players.map { if (it.id == withdrawnId) it.copy(isWithdrawn = true) else it }
+
+    val res =
+      TournamentScheduler.rescheduleRemainingRounds(
+        settings = settings,
+        players = nextPlayers,
+        existingMatches = existingWithScores,
+        lockedUntilRound = 1,
+        seed = 55L,
+      )
+    assertTrue(res is ScheduleResult.Success)
+    val finalMatches = (res as ScheduleResult.Success).matches
+    assertTrue(
+      finalMatches.filter { it.roundNumber > 1 }.none {
+        withdrawnId in it.teamA.allPlayerIds || withdrawnId in it.teamB.allPlayerIds
+      }
+    )
+    finalMatches.forEach { m ->
+      assertEquals(6, m.teamA.activePlayerIds.size)
+      assertEquals(6, m.teamB.activePlayerIds.size)
+      assertEquals(0, m.teamA.substitutePlayerIds.size)
+      assertEquals(0, m.teamB.substitutePlayerIds.size)
+    }
+    nextPlayers.filter { !it.isWithdrawn }.forEach { p ->
+      val countingPlayed = finalMatches.count { m ->
+        (p.id in m.teamA.allPlayerIds || p.id in m.teamB.allPlayerIds) && p.id !in m.extraPlayerIds
+      }
+      assertEquals(3, countingPlayed)
+    }
+  }
 }
+

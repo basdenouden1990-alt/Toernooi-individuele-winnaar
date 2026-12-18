@@ -7,6 +7,7 @@ data class Player(
   val id: String,
   val name: String,
   val level: Int = 3, // 1 (laagst) t/m 5 (hoogst)
+  val isWithdrawn: Boolean = false,
 )
 
 enum class UnevenHandlingMode {

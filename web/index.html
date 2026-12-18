@@ -612,6 +612,8 @@
       showTeamHelp: false,
       showUnevenHelp: false,
       showImportBox: false,
+      showMidManage: false,
+      midNewLvl: 3,
       replaceOnImport: true,
       lastSavedLabel: null,
       settings: {
@@ -691,9 +693,20 @@
       }
     }
 
-    function validateSettingsAndPlayers() {
+    function getActivePlayers(list = state.players) {
+      return list.filter(p => !p.isWithdrawn);
+    }
+
+    function getLockedUntilRound() {
+      const scoredMax = state.matches.reduce((mx, m) => (m.scoreA !== null && m.scoreB !== null) ? Math.max(mx, m.roundNumber) : mx, 0);
+      const runningR = state.timer.isRunning ? (state.timer.activeRoundNumber || 0) : 0;
+      return Math.max(scoredMax, runningR);
+    }
+
+    function validateSettingsAndPlayers(playerList = state.players) {
       normalizeSettings();
       const s = state.settings;
+      const activePlayers = getActivePlayers(playerList);
       const errs = [];
       if (s.teamSize < 1) errs.push('Teamgrootte moet een positief geheel getal zijn (minimaal 1).');
       if (s.fieldCount < 1) errs.push('Aantal velden moet minimaal 1 zijn.');
@@ -706,12 +719,12 @@
         errs.push(`Totale wisseltijd (${transitionsCount} × ${s.totalTransitionMinutes} min = ${totalTransitionUsed} min) laat te weinig speeltijd over binnen ${s.totalTournamentMinutes} minuten.`);
       }
       if (s.firstRoundStartTime.trim() && !isValidHhMm(s.firstRoundStartTime)) errs.push('Starttijd moet UU:MM zijn (bijv. 09:30).');
-      if (state.players.some(p => !p.name.trim())) errs.push('Alle spelers moeten een naam hebben.');
+      if (activePlayers.some(p => !p.name.trim())) errs.push('Alle actieve spelers moeten een naam hebben.');
       const req = Math.max(1, s.teamSize) * 2;
-      if (state.players.length < req) {
-        errs.push(`Er zijn ${req} spelers nodig voor één wedstrijd met teamgrootte ${s.teamSize}, maar er zijn slechts ${state.players.length} spelers beschikbaar.`);
+      if (activePlayers.length < req) {
+        errs.push(`Er zijn ${req} actieve spelers nodig voor één wedstrijd met teamgrootte ${s.teamSize}, maar er zijn slechts ${activePlayers.length} actieve spelers beschikbaar.`);
       } else if (s.unevenMode === 'SUBSTITUTES' && s.teamSize >= 1 && s.fieldCount >= 1 && s.countingRounds >= 1) {
-        const n = state.players.length;
+        const n = activePlayers.length;
         const matchMin = s.teamSize * 2;
         const fieldsPerRound = Math.max(1, Math.min(s.fieldCount, Math.floor(n / matchMin)));
         const effMaxSubs = s.maxSubstitutesPerTeam + (s.allowSafetyNetSubstitute ? 1 : 0);
@@ -964,9 +977,9 @@
       return (m3 + o3) * 10000 + m2 * 14 + o2 * 10 + Math.max(0, subSpread - 1) * 800 + sumDiff * 8 + maxDiff * 50;
     }
 
-    function generateSingleCandidate() {
+    function generateSingleCandidate(playerList = state.players) {
       const s = state.settings;
-      const players = state.players;
+      const players = getActivePlayers(playerList);
       const n = players.length;
       const teamSize = s.teamSize;
       const matchMin = teamSize * 2;
@@ -1154,24 +1167,25 @@
     }
 
     function generateSchedule(goToTab = true) {
-      const errs = validateSettingsAndPlayers();
+      const errs = validateSettingsAndPlayers(state.players);
       if (errs.length > 0) {
         state.error = errs[0];
         showToast(errs[0]);
         render();
         return;
       }
+      const activePlayers = getActivePlayers(state.players);
       let best = null;
       let bestScore = Infinity;
       for (let c = 0; c < 4; c++) {
-        const res = generateSingleCandidate();
+        const res = generateSingleCandidate(activePlayers);
         if (res.error) {
           state.error = res.error;
           showToast(res.error);
           render();
           return;
         }
-        const sc = scoreWholeSchedule(state.players, res.matches);
+        const sc = scoreWholeSchedule(activePlayers, res.matches);
         if (sc < bestScore) {
           bestScore = sc;
           best = res;
@@ -1189,6 +1203,594 @@
       if (goToTab) state.tab = 'speelschema';
       autoSave();
       showToast(`Speelschema gegenereerd: ${best.matches.length} wedstrijden.`);
+      render();
+    }
+
+    function rescheduleSubstitutesSingle(activePlayers, existingMatches, lockedMatches, lockedUntilRound, origMaxRound, newPlayerIds) {
+      const s = state.settings;
+      const n = activePlayers.length;
+      const teamSize = s.teamSize;
+      const matchMin = teamSize * 2;
+      const fieldsLimit = Math.max(1, Math.min(s.fieldCount, Math.floor(n / matchMin)));
+      const maxSubsBase = Math.max(0, s.maxSubstitutesPerTeam);
+      const safetyMaxSubs = maxSubsBase + (s.allowSafetyNetSubstitute ? 1 : 0);
+      const origRemRounds = Math.max(0, origMaxRound - lockedUntilRound);
+
+      const activeSet = new Set(activePlayers.map(p => p.id));
+      const lockedCounting = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const subPlayed = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const oldPlannedCounting = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const mateMap = {};
+      const oppMap = {};
+
+      existingMatches.forEach(m => {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || []), ...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])].forEach(pid => {
+          if (activeSet.has(pid) && !extraSet.has(pid)) oldPlannedCounting[pid]++;
+        });
+      });
+
+      lockedMatches.forEach(m => {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        const allAIds = [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])];
+        const allBIds = [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])];
+        [...allAIds, ...allBIds].forEach(pid => {
+          if (activeSet.has(pid) && !extraSet.has(pid)) lockedCounting[pid]++;
+        });
+        [...(m.teamA.substitutePlayerIds || []), ...(m.teamB.substitutePlayerIds || [])].forEach(pid => {
+          if (activeSet.has(pid)) subPlayed[pid]++;
+        });
+        recordPairs(allAIds.map(id => ({ id })), allBIds.map(id => ({ id })), mateMap, oppMap);
+      });
+
+      const baseRemNeed = {};
+      activePlayers.forEach(p => {
+        baseRemNeed[p.id] = newPlayerIds.has(p.id) ? 0 : Math.max(0, (oldPlannedCounting[p.id] || s.countingRounds) - (lockedCounting[p.id] || 0));
+      });
+
+      const tryBuildSubPlan = (remNeed, maxRoundsAllowed, effMaxSubs, exactRounds) => {
+        const matchMax = (teamSize + effMaxSubs) * 2;
+        const totalSlots = Object.values(remNeed).reduce((a, b) => a + b, 0);
+        if (totalSlots === 0) return [];
+        if (totalSlots < matchMin) return null;
+        const maxNeed = Math.max(0, ...Object.values(remNeed));
+        if (maxRoundsAllowed < maxNeed) return null;
+        const maxActiveRounds = Math.min(maxRoundsAllowed, Math.floor(totalSlots / matchMin));
+        const roundCap = Math.min(n, fieldsLimit * matchMax);
+        const minActiveRounds = Math.max(maxNeed, Math.ceil(totalSlots / Math.max(1, roundCap)));
+        if (minActiveRounds > maxActiveRounds) return null;
+
+        const candidates = [];
+        if (exactRounds) {
+          candidates.push(maxActiveRounds);
+          for (let r = maxActiveRounds - 1; r >= minActiveRounds; r--) candidates.push(r);
+        } else {
+          for (let r = minActiveRounds; r <= maxActiveRounds; r++) candidates.push(r);
+        }
+
+        for (const kActive of candidates) {
+          const baseP = Math.floor(totalSlots / kActive);
+          const remP = totalSlots % kActive;
+          const roundParticipants = Array.from({ length: kActive }, (_, r) => baseP + (r < remP ? 1 : 0));
+          const specs = [];
+          let possible = true;
+          for (const pCount of roundParticipants) {
+            if (pCount > n || pCount < matchMin) { possible = false; break; }
+            const mMinR = Math.ceil(pCount / matchMax);
+            const mMaxR = Math.min(fieldsLimit, Math.floor(pCount / matchMin));
+            if (mMinR > mMaxR) { possible = false; break; }
+            const mR = mMaxR;
+            const baseSz = Math.floor(pCount / mR);
+            const remSz = pCount % mR;
+            const subsList = [];
+            for (let f = 0; f < mR; f++) {
+              const sz = baseSz + (f < remSz ? 1 : 0);
+              const subsNeeded = Math.max(0, sz - matchMin);
+              const subsA = Math.floor(subsNeeded / 2) + (subsNeeded % 2 === 1 && f % 2 === 0 ? 1 : 0);
+              subsList.push(subsA, subsNeeded - subsA);
+            }
+            specs.push({ participantCount: pCount, subsPerTeam: subsList });
+          }
+          if (!possible) continue;
+
+          const simNeed = { ...remNeed };
+          let simOk = true;
+          for (const sp of specs) {
+            const chosen = activePlayers
+              .filter(p => (simNeed[p.id] || 0) > 0)
+              .sort((a, b) => (simNeed[b.id] || 0) - (simNeed[a.id] || 0))
+              .slice(0, sp.participantCount);
+            if (chosen.length < sp.participantCount) { simOk = false; break; }
+            chosen.forEach(p => { simNeed[p.id]--; });
+          }
+          if (simOk && Object.values(simNeed).every(v => v === 0)) return specs;
+        }
+        return null;
+      };
+
+      const notices = [];
+      let chosenPlan = null;
+      const finalRemNeed = { ...baseRemNeed };
+      let assignedNewMatches = 0;
+      const subOptions = (s.allowSafetyNetSubstitute && safetyMaxSubs > maxSubsBase) ? [maxSubsBase, safetyMaxSubs] : [maxSubsBase];
+
+      if (newPlayerIds.size > 0) {
+        const maxNew = Math.min(s.countingRounds, origRemRounds);
+        let bestK = -1, bestEffSubs = maxSubsBase, bestCandidatePlan = null;
+        for (let k = maxNew; k >= 0; k--) {
+          const candidateNeed = { ...baseRemNeed };
+          newPlayerIds.forEach(id => { candidateNeed[id] = k; });
+          for (const effSub of subOptions) {
+            const plan = tryBuildSubPlan(candidateNeed, origRemRounds, effSub, true);
+            if (plan) { bestK = k; bestEffSubs = effSub; bestCandidatePlan = plan; break; }
+          }
+          if (bestCandidatePlan) break;
+        }
+        if (!bestCandidatePlan) {
+          chosenPlan = tryBuildSubPlan(baseRemNeed, Math.max(origRemRounds, n), safetyMaxSubs, false);
+        } else {
+          chosenPlan = bestCandidatePlan;
+          newPlayerIds.forEach(id => { finalRemNeed[id] = bestK; });
+          assignedNewMatches = bestK;
+        }
+        if (assignedNewMatches > 0) {
+          notices.push(`Nieuwe speler(s) ingedeeld in de resterende rondes: ${assignedNewMatches} wedstrijd(en) per nieuwe speler (doel: ${s.countingRounds}), zonder verlies voor andere deelnemers.`);
+        } else {
+          notices.push('Nieuwe speler(s) konden niet in de resterende rondes worden ingepast zonder andere deelnemers wedstrijden te laten verliezen (0 wisselruimte of volle velden).');
+        }
+        if (bestEffSubs > maxSubsBase) {
+          notices.push('Vangnetwissel ingezet om de nieuwe speler(s) in de resterende rondes in te delen.');
+        }
+      } else {
+        const totalSlots = Object.values(baseRemNeed).reduce((a, b) => a + b, 0);
+        const maxNeed = Math.max(0, ...Object.values(baseRemNeed));
+        for (const effSub of subOptions) {
+          if (origRemRounds >= maxNeed) {
+            chosenPlan = tryBuildSubPlan(baseRemNeed, origRemRounds, effSub, true);
+            if (chosenPlan) break;
+          }
+          const maxSearchR = Math.max(origRemRounds, totalSlots + 2);
+          for (let rTry = Math.max(1, maxNeed); rTry <= maxSearchR; rTry++) {
+            chosenPlan = tryBuildSubPlan(baseRemNeed, rTry, effSub, false);
+            if (chosenPlan) break;
+          }
+          if (chosenPlan) break;
+        }
+        if (!chosenPlan && totalSlots > 0) {
+          const remMod = totalSlots % matchMin;
+          if (remMod !== 0) {
+            const pad = matchMin - remMod;
+            const paddedNeed = { ...baseRemNeed };
+            const candidates = activePlayers.slice().sort((a, b) =>
+              ((lockedCounting[a.id] + paddedNeed[a.id]) - (lockedCounting[b.id] + paddedNeed[b.id])) || (subPlayed[a.id] - subPlayed[b.id])
+            );
+            for (let i = 0; i < pad; i++) {
+              const p = candidates[i % candidates.length];
+              paddedNeed[p.id] = (paddedNeed[p.id] || 0) + 1;
+            }
+            const minRForPad = Math.max(Math.max(0, ...Object.values(paddedNeed)), Math.ceil(Object.values(paddedNeed).reduce((a, b) => a + b, 0) / (fieldsLimit * matchMin)));
+            const totPad = Object.values(paddedNeed).reduce((a, b) => a + b, 0);
+            for (let rTry = minRForPad; rTry <= totPad + 2; rTry++) {
+              chosenPlan = tryBuildSubPlan(paddedNeed, rTry, 0, false);
+              if (chosenPlan) {
+                Object.assign(finalRemNeed, paddedNeed);
+                notices.push(`Met 0 wissels (zonder vangnet) zijn ${pad} extra speelplek(ken) verdeeld zodat elke overgebleven wedstrijd exact ${teamSize} tegen ${teamSize} blijft.`);
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      if (!chosenPlan) {
+        return { error: `De resterende rondes kunnen binnen de huidige teamgrootte (${teamSize}) en wissellimiet niet geldig worden ingedeeld.` };
+      }
+
+      const totalRoundsAfter = lockedUntilRound + chosenPlan.length;
+      const baseDuration = lockedUntilRound > 0 && lockedMatches[0] ? lockedMatches[0].durationMinutes : effectiveMatchMinutes(totalRoundsAfter);
+      const trans = effectiveTransitionPerRound(totalRoundsAfter);
+      const simNeed = { ...finalRemNeed };
+      const remMatches = [];
+      let matchNo = lockedMatches.reduce((mx, m) => Math.max(mx, m.matchNumber), 0) + 1;
+      let maxSubsUsed = lockedMatches.reduce((mx, m) => Math.max(mx, (m.teamA.substitutePlayerIds || []).length, (m.teamB.substitutePlayerIds || []).length), 0);
+
+      chosenPlan.forEach((spec, idx) => {
+        const roundNumber = lockedUntilRound + idx + 1;
+        const fCount = spec.subsPerTeam.length / 2;
+        const startTime = formatRoundStart(roundNumber - 1, baseDuration, trans);
+        const selected = shuffle(activePlayers.filter(p => (simNeed[p.id] || 0) > 0))
+          .sort((a, b) => ((simNeed[b.id] || 0) - (simNeed[a.id] || 0)) || ((subPlayed[a.id] || 0) - (subPlayed[b.id] || 0)))
+          .slice(0, spec.participantCount);
+        const teams = buildOptimizedTeams(selected, fCount, teamSize, spec.subsPerTeam, subPlayed, mateMap, oppMap);
+        for (let f = 0; f < fCount; f++) {
+          const tA = teams[f * 2], tB = teams[f * 2 + 1];
+          maxSubsUsed = Math.max(maxSubsUsed, tA.subs.length, tB.subs.length);
+          remMatches.push({
+            id: uid(),
+            matchNumber: matchNo++,
+            roundNumber,
+            fieldNumber: f + 1,
+            plannedStartTime: startTime,
+            durationMinutes: baseDuration,
+            teamA: { teamName: 'Team A', activePlayerIds: tA.active.map(p => p.id), substitutePlayerIds: tA.subs.map(p => p.id) },
+            teamB: { teamName: 'Team B', activePlayerIds: tB.active.map(p => p.id), substitutePlayerIds: tB.subs.map(p => p.id) },
+            activeTeamSize: teamSize,
+            scoreA: null,
+            scoreB: null,
+            isExtraRound: false,
+            extraPlayerIds: [],
+          });
+          [...tA.active, ...tA.subs, ...tB.active, ...tB.subs].forEach(p => { simNeed[p.id]--; });
+          [...tA.subs, ...tB.subs].forEach(p => { subPlayed[p.id] = (subPlayed[p.id] || 0) + 1; });
+          recordPairs([...tA.active, ...tA.subs], [...tB.active, ...tB.subs], mateMap, oppMap);
+        }
+      });
+
+      if (totalRoundsAfter > origMaxRound && newPlayerIds.size === 0) {
+        notices.push(`Door de aanpassing zijn er ${totalRoundsAfter} rondes in totaal ingepland (was ${origMaxRound}) zodat alle resterende wedstrijden met ${teamSize} tegen ${teamSize} gespeeld kunnen worden.`);
+      }
+      return { matches: [...lockedMatches, ...remMatches], safetyNetUsed: maxSubsUsed > maxSubsBase, notices };
+    }
+
+    function rescheduleExtraRoundSingle(activePlayers, existingMatches, lockedMatches, lockedUntilRound, origMaxRound, newPlayerIds) {
+      const s = state.settings;
+      const n = activePlayers.length;
+      const teamSize = s.teamSize;
+      const matchMin = teamSize * 2;
+      const fieldsLimit = Math.max(1, Math.min(s.fieldCount, Math.floor(n / matchMin)));
+      const slotsPerRound = fieldsLimit * matchMin;
+      const maxExtra = Math.min(1, Math.max(0, s.maxExtraMatchesPerPlayer));
+      const origRemRounds = Math.max(0, origMaxRound - lockedUntilRound);
+
+      const activeSet = new Set(activePlayers.map(p => p.id));
+      const lockedCounting = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const lockedExtra = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const oldPlannedCounting = Object.fromEntries(activePlayers.map(p => [p.id, 0]));
+      const mateMap = {};
+      const oppMap = {};
+
+      existingMatches.forEach(m => {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || []), ...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])].forEach(pid => {
+          if (activeSet.has(pid) && !extraSet.has(pid)) oldPlannedCounting[pid]++;
+        });
+      });
+
+      lockedMatches.forEach(m => {
+        const extraSet = new Set(m.extraPlayerIds || []);
+        const allAIds = [...m.teamA.activePlayerIds, ...(m.teamA.substitutePlayerIds || [])];
+        const allBIds = [...m.teamB.activePlayerIds, ...(m.teamB.substitutePlayerIds || [])];
+        [...allAIds, ...allBIds].forEach(pid => {
+          if (activeSet.has(pid)) {
+            if (extraSet.has(pid)) lockedExtra[pid]++; else lockedCounting[pid]++;
+          }
+        });
+        recordPairs(allAIds.map(id => ({ id })), allBIds.map(id => ({ id })), mateMap, oppMap);
+      });
+
+      const plannedRounds = [];
+      const notices = [];
+
+      if (newPlayerIds.size > 0) {
+        const remNeed = {};
+        activePlayers.forEach(p => {
+          remNeed[p.id] = newPlayerIds.has(p.id) ? 0 : Math.max(0, (oldPlannedCounting[p.id] || s.countingRounds) - (lockedCounting[p.id] || 0));
+        });
+        const maxNew = Math.min(s.countingRounds, origRemRounds);
+        const extraSoFar = { ...lockedExtra };
+        const existingTotal = activePlayers.filter(p => !newPlayerIds.has(p.id)).reduce((sum, p) => sum + (remNeed[p.id] || 0), 0);
+        const maxCapacity = origRemRounds * slotsPerRound;
+        const availableFillersCount = activePlayers.filter(p => !newPlayerIds.has(p.id) && (extraSoFar[p.id] || 0) < maxExtra).length;
+
+        let bestK = 0;
+        for (let k = maxNew; k >= 1; k--) {
+          const neededTotal = existingTotal + k * newPlayerIds.size;
+          if (neededTotal > maxCapacity) continue;
+          const remMod = neededTotal % matchMin;
+          const fillersNeeded = remMod === 0 ? 0 : (matchMin - remMod);
+          if (neededTotal + fillersNeeded <= maxCapacity && fillersNeeded <= availableFillersCount) {
+            bestK = k; break;
+          }
+        }
+        newPlayerIds.forEach(id => { remNeed[id] = bestK; });
+        const simNeed = { ...remNeed };
+        let rIdx = 0;
+        while (rIdx < origRemRounds && Object.values(simNeed).some(v => v > 0)) {
+          rIdx++;
+          const needTotalNow = Object.values(simNeed).reduce((a, b) => a + b, 0);
+          const remainingLeft = origRemRounds - rIdx + 1;
+          const rawTarget = Math.ceil(needTotalNow / remainingLeft);
+          const targetRoundSlots = Math.min(slotsPerRound, Math.ceil(rawTarget / matchMin) * matchMin);
+          const candidates = shuffle(activePlayers.filter(p => (simNeed[p.id] || 0) > 0))
+            .sort((a, b) => (simNeed[b.id] || 0) - (simNeed[a.id] || 0))
+            .slice(0, targetRoundSlots);
+          const needExtras = candidates.length < targetRoundSlots
+            ? Math.max(0, targetRoundSlots - candidates.length)
+            : (candidates.length % matchMin !== 0 ? (matchMin - (candidates.length % matchMin)) : 0);
+          const candIds = new Set(candidates.map(p => p.id));
+          const fillers = needExtras > 0
+            ? shuffle(activePlayers.filter(p => !candIds.has(p.id) && (extraSoFar[p.id] || 0) < maxExtra))
+              .sort((a, b) => (extraSoFar[a.id] || 0) - (extraSoFar[b.id] || 0))
+              .slice(0, needExtras)
+            : [];
+          const combined = [...candidates, ...fillers];
+          const mCount = Math.floor(combined.length / matchMin);
+          if (mCount <= 0) break;
+          const finalSelected = combined.slice(0, mCount * matchMin);
+          const finalIds = new Set(finalSelected.map(p => p.id));
+          const extraInRound = new Set(fillers.map(p => p.id).filter(id => finalIds.has(id)));
+          const teams = buildOptimizedTeams(finalSelected, mCount, teamSize, Array(mCount * 2).fill(0), {}, mateMap, oppMap);
+          const pairs = [];
+          for (let f = 0; f < mCount; f++) {
+            const a = teams[f * 2].active, b = teams[f * 2 + 1].active;
+            pairs.push([a, b]);
+            [...a, ...b].forEach(p => {
+              if (extraInRound.has(p.id)) extraSoFar[p.id] = (extraSoFar[p.id] || 0) + 1;
+              else simNeed[p.id] = Math.max(0, (simNeed[p.id] || 0) - 1);
+            });
+            recordPairs(a, b, mateMap, oppMap);
+          }
+          plannedRounds.push({ pairs, extraIds: extraInRound });
+        }
+        if (bestK > 0) {
+          notices.push(`Nieuwe speler(s) ingedeeld in de resterende rondes: ${bestK} wedstrijd(en) per nieuwe speler, zonder verlies voor andere deelnemers.`);
+        } else {
+          notices.push("In de modus 'Extra ronde' (0 wissels) was er geen vrije plek in de resterende rondes zonder andere deelnemers wedstrijden te laten missen.");
+        }
+      } else {
+        const targetCounting = s.countingRounds;
+        const countingSoFar = { ...lockedCounting };
+        const extraSoFar = { ...lockedExtra };
+        let guard = 0;
+        while (guard++ < targetCounting + n + 4) {
+          const lagging = activePlayers.filter(p => (countingSoFar[p.id] || 0) < targetCounting);
+          if (lagging.length === 0) break;
+          let chosen, extraInRound, mCount;
+          if (lagging.length >= matchMin) {
+            mCount = Math.min(fieldsLimit, Math.floor(lagging.length / matchMin));
+            chosen = shuffle(lagging).sort((a, b) => (countingSoFar[a.id] || 0) - (countingSoFar[b.id] || 0)).slice(0, mCount * matchMin);
+            extraInRound = new Set();
+          } else {
+            const fillers = activePlayers.filter(p => (countingSoFar[p.id] || 0) >= targetCounting && (extraSoFar[p.id] || 0) < maxExtra);
+            if (lagging.length + fillers.length < matchMin) {
+              notices.push(`Niet alle overgebleven spelers konden op exact ${targetCounting} wedstrijden komen binnen maximaal ${maxExtra} extra wedstrijd.`);
+              break;
+            }
+            mCount = 1;
+            const pickedFillers = shuffle(fillers).sort((a, b) => (extraSoFar[a.id] || 0) - (extraSoFar[b.id] || 0)).slice(0, matchMin - lagging.length);
+            chosen = [...lagging, ...pickedFillers];
+            extraInRound = new Set(pickedFillers.map(p => p.id));
+          }
+          const teams = buildOptimizedTeams(chosen, mCount, teamSize, Array(mCount * 2).fill(0), {}, mateMap, oppMap);
+          const pairs = [];
+          for (let f = 0; f < mCount; f++) {
+            const a = teams[f * 2].active, b = teams[f * 2 + 1].active;
+            pairs.push([a, b]);
+            [...a, ...b].forEach(p => {
+              if (extraInRound.has(p.id)) extraSoFar[p.id] = (extraSoFar[p.id] || 0) + 1;
+              else countingSoFar[p.id] = (countingSoFar[p.id] || 0) + 1;
+            });
+            recordPairs(a, b, mateMap, oppMap);
+          }
+          plannedRounds.push({ pairs, extraIds: extraInRound });
+        }
+      }
+
+      const totalRoundsAfter = lockedUntilRound + plannedRounds.length;
+      const baseDuration = lockedUntilRound > 0 && lockedMatches[0] ? lockedMatches[0].durationMinutes : effectiveMatchMinutes(totalRoundsAfter);
+      const trans = effectiveTransitionPerRound(totalRoundsAfter);
+      const remMatches = [];
+      let matchNo = lockedMatches.reduce((mx, m) => Math.max(mx, m.matchNumber), 0) + 1;
+
+      plannedRounds.forEach((pr, idx) => {
+        const roundNumber = lockedUntilRound + idx + 1;
+        const startTime = formatRoundStart(roundNumber - 1, baseDuration, trans);
+        pr.pairs.forEach(([a, b], fIdx) => {
+          const ids = new Set([...a, ...b].map(p => p.id));
+          const matchExtra = [...pr.extraIds].filter(id => ids.has(id));
+          remMatches.push({
+            id: uid(),
+            matchNumber: matchNo++,
+            roundNumber,
+            fieldNumber: fIdx + 1,
+            plannedStartTime: startTime,
+            durationMinutes: baseDuration,
+            teamA: { teamName: 'Team A', activePlayerIds: a.map(p => p.id), substitutePlayerIds: [] },
+            teamB: { teamName: 'Team B', activePlayerIds: b.map(p => p.id), substitutePlayerIds: [] },
+            activeTeamSize: teamSize,
+            scoreA: null,
+            scoreB: null,
+            isExtraRound: matchExtra.length > 0,
+            extraPlayerIds: matchExtra,
+          });
+        });
+      });
+
+      if (totalRoundsAfter > origMaxRound && newPlayerIds.size === 0) {
+        notices.push(`Door de aanpassing zijn er ${totalRoundsAfter} rondes in totaal ingepland (was ${origMaxRound}) zodat alle overgebleven wedstrijden met ${teamSize} tegen ${teamSize} gespeeld kunnen worden.`);
+      }
+      return { matches: [...lockedMatches, ...remMatches], safetyNetUsed: false, notices };
+    }
+
+    function rescheduleRemainingRounds(candidatePlayers) {
+      normalizeSettings();
+      const s = state.settings;
+      const activePlayers = getActivePlayers(candidatePlayers);
+      const matchMin = Math.max(1, s.teamSize) * 2;
+      if (activePlayers.length < matchMin) {
+        return { error: `Met ${activePlayers.length} actieve spelers zijn er te weinig spelers voor teamgrootte ${s.teamSize} (minimaal ${matchMin} nodig).` };
+      }
+      if (!state.matches.length) {
+        const errs = validateSettingsAndPlayers(candidatePlayers);
+        if (errs.length) return { error: errs[0] };
+        let best = null, bestScore = Infinity;
+        for (let c = 0; c < 4; c++) {
+          const res = generateSingleCandidate(activePlayers);
+          if (res.error) return res;
+          const sc = scoreWholeSchedule(activePlayers, res.matches);
+          if (sc < bestScore) { bestScore = sc; best = res; }
+        }
+        return best;
+      }
+
+      const lockedUntil = getLockedUntilRound();
+      const lockedMatches = state.matches
+        .filter(m => m.roundNumber <= lockedUntil)
+        .sort((a, b) => (a.roundNumber - b.roundNumber) || (a.fieldNumber - b.fieldNumber));
+      const newPlayerIds = new Set(
+        activePlayers
+          .filter(p => !state.matches.some(m =>
+            m.teamA.activePlayerIds.includes(p.id) || (m.teamA.substitutePlayerIds || []).includes(p.id) ||
+            m.teamB.activePlayerIds.includes(p.id) || (m.teamB.substitutePlayerIds || []).includes(p.id)
+          ))
+          .map(p => p.id)
+      );
+
+      if (lockedUntil === 0) {
+        const errs = validateSettingsAndPlayers(candidatePlayers);
+        if (!errs.length) {
+          let best = null, bestScore = Infinity;
+          let failed = false;
+          for (let c = 0; c < 4; c++) {
+            const res = generateSingleCandidate(activePlayers);
+            if (res.error) { failed = true; break; }
+            const sc = scoreWholeSchedule(activePlayers, res.matches);
+            if (sc < bestScore) { bestScore = sc; best = res; }
+          }
+          if (!failed && best) return best;
+        }
+      }
+
+      const origMaxRound = state.matches.reduce((mx, m) => Math.max(mx, m.roundNumber), s.countingRounds);
+      if (origMaxRound - lockedUntil <= 0) {
+        if (newPlayerIds.size > 0) {
+          return { error: `Alle ${origMaxRound} rondes zijn al gespeeld of vergrendeld; er zijn geen openstaande rondes meer voor nieuwe spelers.` };
+        }
+        const safetyUsed = lockedMatches.some(m =>
+          (m.teamA.substitutePlayerIds || []).length > s.maxSubstitutesPerTeam ||
+          (m.teamB.substitutePlayerIds || []).length > s.maxSubstitutesPerTeam
+        );
+        return {
+          matches: lockedMatches,
+          safetyNetUsed: safetyUsed,
+          notices: ['Alle rondes waren al gespeeld; spelersstatus en klassement zijn bijgewerkt.'],
+        };
+      }
+
+      let best = null, bestScore = Infinity;
+      for (let c = 0; c < 4; c++) {
+        const res = s.unevenMode === 'SUBSTITUTES'
+          ? rescheduleSubstitutesSingle(activePlayers, state.matches, lockedMatches, lockedUntil, origMaxRound, newPlayerIds)
+          : rescheduleExtraRoundSingle(activePlayers, state.matches, lockedMatches, lockedUntil, origMaxRound, newPlayerIds);
+        if (res.error) return res;
+        const sc = scoreWholeSchedule(activePlayers, res.matches);
+        if (sc < bestScore) { bestScore = sc; best = res; }
+      }
+      return best || { error: 'Kon de resterende rondes niet opnieuw indelen.' };
+    }
+
+    function addPlayerMidOrSetup(name, level) {
+      const nm = (name || '').trim();
+      if (!nm) return showToast('Vul een geldige spelersnaam in.');
+      const newP = { id: uid(), name: nm, level: Math.min(5, Math.max(1, Number(level) || 3)), isWithdrawn: false };
+      const nextPlayers = [...state.players, newP];
+      if (!state.matches.length) {
+        state.players = nextPlayers;
+        autoSave(); render();
+        return;
+      }
+      const res = rescheduleRemainingRounds(nextPlayers);
+      if (res.error) {
+        state.error = res.error;
+        showToast(res.error);
+        render();
+        return;
+      }
+      const lockedUntil = getLockedUntilRound();
+      const totalRounds = res.matches.reduce((mx, m) => Math.max(mx, m.roundNumber), state.settings.countingRounds);
+      if (lockedUntil === 0 && !state.timer.isRunning) {
+        const sec = effectiveMatchMinutes(totalRounds) * 60;
+        state.timer.totalSeconds = sec;
+        state.timer.remainingSeconds = sec;
+      }
+      state.players = nextPlayers;
+      state.matches = res.matches;
+      state.safetyNetUsed = !!res.safetyNetUsed;
+      state.notices = res.notices || [];
+      state.error = null;
+      const addedMatches = res.matches.filter(m =>
+        m.teamA.activePlayerIds.includes(newP.id) || (m.teamA.substitutePlayerIds || []).includes(newP.id) ||
+        m.teamB.activePlayerIds.includes(newP.id) || (m.teamB.substitutePlayerIds || []).includes(newP.id)
+      ).length;
+      autoSave();
+      showToast(addedMatches > 0 ? `'${nm}' toegevoegd (${addedMatches} wedstrijd(en) ingepland).` : `'${nm}' toegevoegd; geen open plek zonder verlies voor anderen.`);
+      render();
+    }
+
+    function withdrawOrRemovePlayer(id) {
+      const target = state.players.find(x => x.id === id);
+      if (!target) return;
+      if (!state.matches.length) {
+        state.players = state.players.filter(x => x.id !== id);
+        autoSave(); render();
+        return;
+      }
+      const lockedUntil = getLockedUntilRound();
+      const lockedMatches = state.matches.filter(m => m.roundNumber <= lockedUntil);
+      const playedLocked = lockedMatches.some(m =>
+        m.teamA.activePlayerIds.includes(id) || (m.teamA.substitutePlayerIds || []).includes(id) ||
+        m.teamB.activePlayerIds.includes(id) || (m.teamB.substitutePlayerIds || []).includes(id)
+      );
+      const nextPlayers = playedLocked
+        ? state.players.map(x => x.id === id ? { ...x, isWithdrawn: true } : x)
+        : state.players.filter(x => x.id !== id);
+
+      const res = rescheduleRemainingRounds(nextPlayers);
+      if (res.error) {
+        state.error = res.error;
+        showToast(res.error);
+        render();
+        return;
+      }
+      const totalRounds = res.matches.reduce((mx, m) => Math.max(mx, m.roundNumber), state.settings.countingRounds);
+      if (lockedUntil === 0 && !state.timer.isRunning) {
+        const sec = effectiveMatchMinutes(totalRounds) * 60;
+        state.timer.totalSeconds = sec;
+        state.timer.remainingSeconds = sec;
+      }
+      state.players = nextPlayers;
+      state.matches = res.matches;
+      state.safetyNetUsed = !!res.safetyNetUsed;
+      state.notices = res.notices || [];
+      state.error = null;
+      autoSave();
+      showToast(playedLocked ? `'${target.name}' uit het schema gehaald (gespeelde stand blijft behouden).` : `'${target.name}' verwijderd en resterende rondes aangepast.`);
+      render();
+    }
+
+    function reactivatePlayerById(id) {
+      const target = state.players.find(x => x.id === id);
+      if (!target || !target.isWithdrawn) return;
+      const nextPlayers = state.players.map(x => x.id === id ? { ...x, isWithdrawn: false } : x);
+      if (!state.matches.length) {
+        state.players = nextPlayers;
+        autoSave(); render();
+        return;
+      }
+      const res = rescheduleRemainingRounds(nextPlayers);
+      if (res.error) {
+        state.error = res.error;
+        showToast(res.error);
+        render();
+        return;
+      }
+      state.players = nextPlayers;
+      state.matches = res.matches;
+      state.safetyNetUsed = !!res.safetyNetUsed;
+      state.notices = res.notices || [];
+      state.error = null;
+      autoSave();
+      showToast(`'${target.name}' weer ingedeeld in de resterende rondes.`);
       render();
     }
 
@@ -1220,13 +1822,15 @@
         applyTeam(m.teamA, m.scoreA, m.scoreB);
         applyTeam(m.teamB, m.scoreB, m.scoreA);
       }
-      return Object.values(map).sort((a, b) =>
-        (b.pts - a.pts) ||
-        ((b.gf - b.ga) - (a.gf - a.ga)) ||
-        (b.w - a.w) ||
-        (b.gf - a.gf) ||
-        a.player.name.localeCompare(b.player.name)
-      ).map((st, idx) => ({ ...st, pos: idx + 1, gd: st.gf - st.ga }));
+      return Object.values(map)
+        .filter(st => !st.player.isWithdrawn || st.gs > 0 || st.extra > 0)
+        .sort((a, b) =>
+          (b.pts - a.pts) ||
+          ((b.gf - b.ga) - (a.gf - a.ga)) ||
+          (b.w - a.w) ||
+          (b.gf - a.gf) ||
+          a.player.name.localeCompare(b.player.name)
+        ).map((st, idx) => ({ ...st, pos: idx + 1, gd: st.gf - st.ga }));
     }
 
     function buildAudit() {
@@ -1302,11 +1906,16 @@
         return `${pMap[a]?.name || a} en ${pMap[b]?.name || b} spelen ${c}x tegen elkaar.`;
       });
 
-      const gsVals = Object.values(playerStats).map(x => x.gs);
+      const activeEntries = Object.values(playerStats).filter(x => !x.player.isWithdrawn);
+      const withdrawnPlayed = Object.values(playerStats).filter(x => x.player.isWithdrawn && (x.gs > 0 || x.extra > 0));
+      const gsVals = activeEntries.map(x => x.gs);
       const distWarns = [];
       if (gsVals.length > 0 && sorted.length > 0) {
         const minG = Math.min(...gsVals), maxG = Math.max(...gsVals);
-        if (maxG - minG > 0) distWarns.push(`Meetellende wedstrijden variëren van ${minG} tot ${maxG} per speler.`);
+        if (maxG - minG > 0) distWarns.push(`Meetellende wedstrijden bij actieve spelers variëren van ${minG} tot ${maxG} per speler (bijv. door een later toegevoegde deelnemer).`);
+      }
+      if (withdrawnPlayed.length > 0) {
+        distWarns.push(`${withdrawnPlayed.length} speler(s) tussentijds uit het schema gehaald; gespeelde uitslagen tellen nog mee in het klassement.`);
       }
 
       const entries = Object.values(playerStats).map(st => {
@@ -1364,7 +1973,7 @@
         const snap = JSON.parse(raw);
         if (!snap || !Array.isArray(snap.players) || !snap.settings) throw new Error();
         state.settings = { ...state.settings, ...snap.settings };
-        state.players = snap.players;
+        state.players = (snap.players || []).map(p => ({ ...p, isWithdrawn: !!p.isWithdrawn }));
         state.matches = snap.matches || [];
         state.safetyNetUsed = !!snap.safetyNetUsed;
         state.timer = snap.timerState || state.timer;
@@ -1679,7 +2288,7 @@
                 <h3 class="card-title">Actueel Klassement</h3>
                 <table>
                   <thead><tr><th>#</th><th class="left">Speler</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
-                  <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd > 0 ? '+' + st.gd : st.gd}</td><td><strong style="color:var(--cyan)">${st.pts}</strong></td></tr>`).join('')}</tbody>
+                  <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong>${st.player.isWithdrawn ? ' <span class="pill pill-warn" style="font-size:10px;padding:1px 5px">uit</span>' : ''}</td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd > 0 ? '+' + st.gd : st.gd}</td><td><strong style="color:var(--cyan)">${st.pts}</strong></td></tr>`).join('')}</tbody>
                 </table>
               </div>
             </div>`;
@@ -1719,7 +2328,7 @@
                   <h3 class="card-title">Actueel Klassement</h3>
                   <table>
                     <thead><tr><th>#</th><th class="left">Speler</th><th>GS</th><th>W</th><th>G</th><th>V</th><th>Saldo</th><th>Ptn</th></tr></thead>
-                    <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong></td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd}</td><td><strong>${st.pts}</strong></td></tr>`).join('')}</tbody>
+                    <tbody>${standings.map(st => `<tr><td><strong>${st.pos}</strong></td><td class="left"><strong>${escapeHtml(st.player.name)}</strong>${st.player.isWithdrawn ? ' <span class="pill pill-warn" style="font-size:10px;padding:1px 5px">uit</span>' : ''}</td><td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td><td>${st.gd}</td><td><strong>${st.pts}</strong></td></tr>`).join('')}</tbody>
                   </table>
                 </div>
               </div>
@@ -1740,6 +2349,8 @@
 
       if (state.tab === 'instellingen') {
         const errs = validateSettingsAndPlayers();
+        const activeCount = getActivePlayers().length;
+        const withdrawnCount = state.players.length - activeCount;
         const q = state.search.trim().toLowerCase();
         const filtered = q ? state.players.filter(p => p.name.toLowerCase().includes(q) || String(p.level) === q) : state.players;
         const dur = effectiveMatchMinutes(state.settings.countingRounds);
@@ -1753,7 +2364,7 @@
         root.innerHTML = `
           <div class="summary-strip">
             <div class="btn-group" style="align-items:center">
-              <span class="pill pill-ice">${state.players.length} spelers</span>
+              <span class="pill pill-ice">${activeCount} actief${withdrawnCount > 0 ? ` (${withdrawnCount} uit)` : ''}</span>
               <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.teamSize} tegen ${state.settings.teamSize}</span>
               <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.fieldCount} veld(en)</span>
               <span class="pill" style="background:var(--surface-alt);border:1px solid var(--border)">${state.settings.countingRounds} rondes</span>
@@ -1887,7 +2498,7 @@
               <div class="card">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;flex-wrap:wrap;gap:8px">
                   <div>
-                    <h2 class="card-title" style="margin:0">Spelersbeheer (${state.players.length})</h2>
+                    <h2 class="card-title" style="margin:0">Spelersbeheer (${activeCount} actief${withdrawnCount > 0 ? ` • ${withdrawnCount} uit` : ''})</h2>
                     <p class="card-sub" style="margin:0">Niveau 1 (laagst) t/m 5 (hoogst) voor gelijke teams</p>
                   </div>
                   <div class="btn-group">
@@ -1895,6 +2506,10 @@
                     ${state.players.length ? '<button class="btn btn-danger" id="btnClearPlayers">Wis lijst</button>' : ''}
                   </div>
                 </div>
+                ${state.matches.length ? `
+                  <div class="info-box" style="margin-bottom:10px">
+                    Toernooi is actief: voeg spelers toe of haal ze uit het toernooi om alleen de resterende rondes automatisch bij te werken (gespeelde standen blijven behouden).
+                  </div>` : ''}
 
                 <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:10px;margin-bottom:10px">
                   <div class="field-row" style="grid-template-columns:1fr auto;margin-bottom:8px">
@@ -1931,14 +2546,22 @@
                   </div>` : ''}
 
                 <div class="player-list">
-                  ${filtered.length ? filtered.map((p, idx) => `
+                  ${filtered.length ? filtered.map((p, idx) => p.isWithdrawn ? `
+                    <div class="player-item" style="background:var(--surface-alt);opacity:0.8">
+                      <span class="player-index" style="background:#E2E8F0;color:var(--muted)">${idx + 1}</span>
+                      <div style="flex:1;min-width:140px">
+                        <strong>${escapeHtml(p.name)}</strong>
+                        <span class="pill pill-warn" style="margin-left:6px;font-size:11px;padding:2px 6px">Uitgeschreven</span>
+                      </div>
+                      <button class="btn btn-outline" onclick="reactivatePlayer('${p.id}')">Heractiveren</button>
+                    </div>` : `
                     <div class="player-item">
                       <span class="player-index">${idx + 1}</span>
                       <input type="text" value="${escapeHtml(p.name)}" onchange="renamePlayer('${p.id}', this.value)" style="flex:1;min-width:140px" />
                       <div class="lvl-pills">
                         ${[1,2,3,4,5].map(l => `<button class="lvl-pill ${p.level === l ? 'active' : ''}" onclick="setPlayerLvl('${p.id}', ${l})">${l}</button>`).join('')}
                       </div>
-                      <button class="btn btn-danger" onclick="removePlayer('${p.id}')" aria-label="Verwijder speler">✕</button>
+                      <button class="btn btn-danger" onclick="removePlayer('${p.id}')" aria-label="Verwijder of schrijf speler uit">✕</button>
                     </div>`).join('') : '<div class="hint">Geen spelers om te tonen.</div>'}
                 </div>
               </div>
@@ -2035,8 +2658,7 @@
           const inp = document.getElementById('inNewPlayer');
           const nm = inp.value.trim();
           if (!nm) return showToast('Vul een geldige spelersnaam in.');
-          state.players.push({ id: uid(), name: nm, level: newLvl });
-          autoSave(); render();
+          addPlayerMidOrSetup(nm, newLvl);
           setTimeout(() => document.getElementById('inNewPlayer')?.focus(), 0);
         };
         document.getElementById('btnAddPlayer').onclick = addNewPlayer;
@@ -2070,11 +2692,8 @@
           const p = state.players.find(x => x.id === id);
           if (p) { p.level = lvl; autoSave(); render(); }
         };
-        window.removePlayer = (id) => {
-          state.players = state.players.filter(x => x.id !== id);
-          state.matches = [];
-          autoSave(); render();
-        };
+        window.removePlayer = withdrawOrRemovePlayer;
+        window.reactivatePlayer = reactivatePlayerById;
         document.getElementById('btnGenerate').onclick = () => generateSchedule(true);
         document.getElementById('btnSaveManual').onclick = saveManual;
         document.getElementById('btnResumeManual').onclick = () => {
@@ -2090,6 +2709,9 @@
       } else if (state.tab === 'speelschema') {
         const rounds = [...new Set(state.matches.map(m => m.roundNumber))].sort((a, b) => a - b);
         const vis = state.roundFilter ? state.matches.filter(m => m.roundNumber === state.roundFilter) : state.matches;
+        const activeList = getActivePlayers();
+        const withdrawnList = state.players.filter(p => p.isWithdrawn);
+        const lockedUntil = getLockedUntilRound();
         root.innerHTML = `
           <div class="stack">
             <div class="card">
@@ -2100,6 +2722,7 @@
                 </div>
                 <div class="btn-group no-print">
                   <button class="btn btn-primary" id="btnSchRegen">${state.matches.length ? 'Opnieuw genereren' : 'Schema genereren'}</button>
+                  ${state.matches.length ? `<button class="btn ${state.showMidManage ? 'btn-dark' : 'btn-outline'}" id="btnSchMidManage">Speler toevoegen / uitschrijven</button>` : ''}
                   <button class="btn btn-outline" id="btnSchCsv">CSV-export</button>
                   <button class="btn btn-outline" id="btnSchPrint">Afdrukken / PDF</button>
                   <button class="btn btn-outline" id="btnSchCopy">Tekst kopiëren</button>
@@ -2110,9 +2733,88 @@
                 ${rounds.map(r => `<button class="btn ${state.roundFilter === r ? 'btn-primary' : 'btn-outline'}" onclick="setRoundFilter(${r})">Ronde ${r}</button>`).join('')}
               </div>` : ''}
             </div>
+
+            ${state.error ? `<div class="banner error"><strong>Fout:</strong> ${escapeHtml(state.error)}</div>` : ''}
+            ${state.notices.length ? `<div class="banner ok">${state.notices.map(escapeHtml).join('<br>')}</div>` : ''}
+
+            ${state.showMidManage && state.matches.length ? `
+              <div class="card no-print" style="border:2px solid var(--cyan)">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+                  <div>
+                    <h3 class="card-title" style="margin:0">Deelnemer toevoegen of uitschrijven tijdens toernooi</h3>
+                    <p class="card-sub" style="margin:0">
+                      ${lockedUntil > 0
+                        ? `Ronde 1 t/m ${lockedUntil} blijft ongewijzigd. Alleen resterende rondes worden binnen alle ingestelde voorwaarden aangepast.`
+                        : 'Nog geen uitslagen opgeslagen; het schema wordt direct bijgewerkt binnen alle ingestelde voorwaarden.'}
+                    </p>
+                  </div>
+                  <button class="btn btn-outline" id="btnCloseMidManage">Sluiten</button>
+                </div>
+                <div class="grid-2">
+                  <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:12px">
+                    <label>Nieuwe speler toevoegen</label>
+                    <div class="field-row" style="grid-template-columns:1fr auto;margin-bottom:8px">
+                      <input type="text" id="inMidNewPlayer" placeholder="Naam nieuwe deelnemer..." />
+                      <button class="btn btn-primary" id="btnMidAddConfirm">+ Toevoegen</button>
+                    </div>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                      <span class="hint" style="margin:0;font-weight:700">Niveau:</span>
+                      <div class="lvl-pills" id="midLvlPills">
+                        ${[1,2,3,4,5].map(l => `<button class="lvl-pill ${l === state.midNewLvl ? 'active' : ''}" data-lvl="${l}">${l}</button>`).join('')}
+                      </div>
+                    </div>
+                    <p class="hint" style="margin-top:8px">De nieuwe speler wordt in de resterende rondes zo vaak mogelijk ingedeeld zonder wedstrijden af te pakken van huidige deelnemers.</p>
+                  </div>
+                  <div style="background:var(--surface-alt);border:1px solid var(--border);border-radius:12px;padding:12px">
+                    <label>Speler uit toernooi halen (${activeList.length} actief)</label>
+                    <div class="player-list" style="max-height:210px">
+                      ${activeList.map(p => `
+                        <div class="player-item" style="padding:6px 10px">
+                          <span style="font-weight:600">${escapeHtml(p.name)}</span>
+                          <button class="btn btn-danger" style="padding:5px 10px;font-size:12px" onclick="midWithdraw('${p.id}')">Uit toernooi</button>
+                        </div>`).join('')}
+                    </div>
+                    ${withdrawnList.length ? `
+                      <div style="margin-top:10px">
+                        <label>Uitgeschreven spelers (${withdrawnList.length})</label>
+                        <div class="player-list" style="max-height:140px">
+                          ${withdrawnList.map(p => `
+                            <div class="player-item" style="padding:6px 10px;background:#fff">
+                              <span class="hint" style="margin:0">${escapeHtml(p.name)} (uitgeschreven)</span>
+                              <button class="btn btn-outline" style="padding:5px 10px;font-size:12px" onclick="midReactivate('${p.id}')">Heractiveren</button>
+                            </div>`).join('')}
+                        </div>
+                      </div>` : ''}
+                  </div>
+                </div>
+              </div>` : ''}
+
             ${vis.length ? `<div class="grid-2">${vis.map(m => renderMatchCard(m, pMap, false)).join('')}</div>` : '<div class="card">Nog geen wedstrijden gegenereerd. Ga naar Instellingen.</div>'}
           </div>`;
         document.getElementById('btnSchRegen').onclick = () => generateSchedule(false);
+        const midBtn = document.getElementById('btnSchMidManage');
+        if (midBtn) midBtn.onclick = () => { state.showMidManage = !state.showMidManage; render(); };
+        const closeMidBtn = document.getElementById('btnCloseMidManage');
+        if (closeMidBtn) closeMidBtn.onclick = () => { state.showMidManage = false; render(); };
+        document.querySelectorAll('#midLvlPills .lvl-pill').forEach(btn => {
+          btn.onclick = () => {
+            state.midNewLvl = Number(btn.dataset.lvl);
+            document.querySelectorAll('#midLvlPills .lvl-pill').forEach(b => b.classList.toggle('active', Number(b.dataset.lvl) === state.midNewLvl));
+          };
+        });
+        const midAddConfirm = document.getElementById('btnMidAddConfirm');
+        if (midAddConfirm) {
+          const doMidAdd = () => {
+            const inp = document.getElementById('inMidNewPlayer');
+            const nm = inp?.value.trim();
+            if (!nm) return showToast('Vul een geldige spelersnaam in.');
+            addPlayerMidOrSetup(nm, state.midNewLvl);
+          };
+          midAddConfirm.onclick = doMidAdd;
+          document.getElementById('inMidNewPlayer').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doMidAdd(); } };
+        }
+        window.midWithdraw = withdrawOrRemovePlayer;
+        window.midReactivate = reactivatePlayerById;
         document.getElementById('btnSchCsv').onclick = exportCsv;
         document.getElementById('btnSchPrint').onclick = () => window.print();
         document.getElementById('btnSchCopy').onclick = copySummary;
@@ -2140,7 +2842,7 @@
                 <tbody>
                   ${standings.map(st => `<tr>
                     <td><strong>${st.pos}</strong></td>
-                    <td class="left"><strong>${escapeHtml(st.player.name)}</strong></td>
+                    <td class="left"><strong>${escapeHtml(st.player.name)}</strong>${st.player.isWithdrawn ? ' <span class="pill pill-warn" style="font-size:11px;padding:2px 6px">Uitgeschreven</span>' : ''}</td>
                     <td class="left">${escapeHtml(st.team)}</td>
                     <td>${st.gs}</td><td>${st.w}</td><td>${st.g}</td><td>${st.v}</td>
                     <td>${st.gd > 0 ? '+' + st.gd : st.gd} (${st.gf}-${st.ga})</td>
@@ -2190,7 +2892,7 @@
               <div class="grid-2">
                 ${a.entries.map(e => `<div class="card">
                   <div style="display:flex;justify-content:space-between;align-items:center">
-                    <strong>${escapeHtml(e.player.name)}</strong>
+                    <strong>${escapeHtml(e.player.name)}${e.player.isWithdrawn ? ' <span class="pill pill-warn" style="font-size:11px;padding:2px 6px">Uitgeschreven</span>' : ''}</strong>
                     <strong style="color:var(--cyan-dark)">${e.pts} pnt</strong>
                   </div>
                   <div class="hint" style="margin:6px 0">Team: ${escapeHtml(e.team)} • GS: ${e.gs} • Extra: ${e.extra} • ${e.w}W ${e.g}G ${e.v}V</div>

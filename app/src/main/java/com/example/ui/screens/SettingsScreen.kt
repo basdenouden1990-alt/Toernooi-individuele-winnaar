@@ -126,6 +126,7 @@ fun SettingsScreen(
   onSetTargetPlayerCount: (Int) -> Unit,
   onAddPlayer: (String, Int) -> Unit,
   onRemovePlayer: (String) -> Unit,
+  onReactivatePlayer: (String) -> Unit,
   onUpdatePlayerName: (String, String) -> Unit,
   onUpdatePlayerLevel: (String, Int) -> Unit,
   onSearchQueryChange: (String) -> Unit,
@@ -146,16 +147,18 @@ fun SettingsScreen(
 ) {
   val settings = uiState.settings
   val focusManager = LocalFocusManager.current
+  val activePlayers = remember(uiState.players) { uiState.players.filter { !it.isWithdrawn } }
   val filteredPlayers =
     remember(uiState.players, uiState.playerSearchQuery) {
       val q = uiState.playerSearchQuery.trim().lowercase()
-      if (q.isEmpty()) {
-        uiState.players
-      } else {
-        uiState.players.filter {
-          it.name.lowercase().contains(q) || "niveau ${it.level}".contains(q) || it.level.toString() == q
+      val base =
+        if (q.isEmpty()) uiState.players
+        else {
+          uiState.players.filter {
+            it.name.lowercase().contains(q) || "niveau ${it.level}".contains(q) || it.level.toString() == q
+          }
         }
-      }
+      base.sortedBy { it.isWithdrawn }
     }
 
   var activeFilter by remember { mutableStateOf(SettingsSectionFilter.ALL) }
@@ -273,7 +276,7 @@ fun SettingsScreen(
         ) {
           CompactStepperTile(
             label = "Aantal spelers",
-            value = uiState.players.size,
+            value = activePlayers.size,
             minValue = 0,
             maxValue = 120,
             onValueChange = onSetTargetPlayerCount,
@@ -655,7 +658,7 @@ fun SettingsScreen(
     // 3. Spelersbeheer & Snelle invoer
     item {
       CiosSectionCard(
-        title = "Spelersbeheer (${uiState.players.size})",
+        title = "Spelersbeheer (${activePlayers.size} actief)",
         subtitle = "Niveau 1 is het laagst en niveau 5 het hoogst — balanceert teams automatisch",
         icon = Icons.Default.Group,
         headerAction = {
@@ -669,7 +672,7 @@ fun SettingsScreen(
             if (uiState.players.isNotEmpty()) {
               IconButton(
                 onClick = { onSetTargetPlayerCount(0) },
-                modifier = Modifier.size(40.dp).testTag("clear_players_button"),
+                modifier = Modifier.testTag("clear_players_button"),
               ) {
                 Icon(
                   imageVector = Icons.Default.DeleteSweep,
@@ -682,6 +685,12 @@ fun SettingsScreen(
           }
         },
       ) {
+        if (uiState.matches.isNotEmpty()) {
+          InfoHighlightBox(
+            text =
+              "Toernooi actief: als je nu een speler toevoegt of uitschrijft, worden alleen de nog te spelen rondes aangepast. Gespeelde uitslagen en standen blijven behouden.",
+          )
+        }
         // Snelle één-regel speler toevoegen met Enter/Gereed ondersteuning
         Column(
           modifier =
@@ -887,9 +896,11 @@ fun SettingsScreen(
       PlayerManageRow(
         index = idx + 1,
         player = player,
+        hasActiveSchedule = uiState.matches.isNotEmpty(),
         onUpdateName = { newName -> onUpdatePlayerName(player.id, newName) },
         onUpdateLevel = { newLevel -> onUpdatePlayerLevel(player.id, newLevel) },
         onRemove = { onRemovePlayer(player.id) },
+        onReactivate = { onReactivatePlayer(player.id) },
       )
     }
   }
@@ -1105,7 +1116,7 @@ fun SettingsScreen(
               verticalArrangement = Arrangement.spacedBy(6.dp),
               modifier = Modifier.fillMaxWidth(),
             ) {
-              QuickStatBadge("${uiState.players.size} spelers", CiosIceBlue, CiosCyanDark)
+              QuickStatBadge("${activePlayers.size} actief", CiosIceBlue, CiosCyanDark)
               QuickStatBadge("${settings.teamSize} tegen ${settings.teamSize}", CiosSurfaceVariant, CiosTextPrimary)
               QuickStatBadge("${settings.fieldCount} veld(en)", CiosSurfaceVariant, CiosTextPrimary)
               QuickStatBadge("$matchDuration min/ronde", CiosSurfaceVariant, CiosTextPrimary)
@@ -1270,7 +1281,7 @@ fun SettingsScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text(
               text =
-                "${uiState.players.size} spelers • ${settings.teamSize}v${settings.teamSize} • $matchDuration min/ronde",
+                "${activePlayers.size} spelers • ${settings.teamSize}v${settings.teamSize} • $matchDuration min/ronde",
               style = MaterialTheme.typography.labelLarge,
               color = CiosTextPrimary,
               fontWeight = FontWeight.Bold,
@@ -1417,9 +1428,11 @@ private fun LevelSelectorChips(
 private fun PlayerManageRow(
   index: Int,
   player: Player,
+  hasActiveSchedule: Boolean,
   onUpdateName: (String) -> Unit,
   onUpdateLevel: (Int) -> Unit,
   onRemove: () -> Unit,
+  onReactivate: () -> Unit,
 ) {
   var editingName by remember(player.id) { mutableStateOf(false) }
   var draftName by remember(player.id, player.name) { mutableStateOf(player.name) }
@@ -1433,7 +1446,7 @@ private fun PlayerManageRow(
 
   Surface(
     shape = RoundedCornerShape(12.dp),
-    color = CiosSurface,
+    color = if (player.isWithdrawn) CiosSurfaceVariant else CiosSurface,
     border = BorderStroke(1.dp, CiosBorder),
     modifier = Modifier.fillMaxWidth().testTag("player_row_${player.id}"),
   ) {
@@ -1447,14 +1460,14 @@ private fun PlayerManageRow(
         ) {
           Surface(
             shape = CircleShape,
-            color = CiosIceBlue,
+            color = if (player.isWithdrawn) Color(0xFFE2E8F0) else CiosIceBlue,
             modifier = Modifier.size(26.dp),
           ) {
             Box(contentAlignment = Alignment.Center) {
               Text(
                 text = index.toString(),
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                color = CiosCyanDark,
+                color = if (player.isWithdrawn) CiosTextSecondary else CiosCyanDark,
                 fontWeight = FontWeight.Bold,
               )
             }
@@ -1464,42 +1477,60 @@ private fun PlayerManageRow(
               Modifier
                 .weight(1f)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { editingName = true }
+                .clickable(enabled = !player.isWithdrawn) { editingName = true }
                 .padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             Text(
               text = player.name,
               style = MaterialTheme.typography.bodyLarge,
-              color = CiosTextPrimary,
+              color = if (player.isWithdrawn) CiosTextSecondary else CiosTextPrimary,
               fontWeight = FontWeight.SemiBold,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
               modifier = Modifier.weight(1f, fill = false),
             )
-            Icon(
-              imageVector = Icons.Default.Edit,
-              contentDescription = "Naam wijzigen",
-              tint = CiosCyanDark,
-              modifier = Modifier.size(15.dp),
-            )
+            if (player.isWithdrawn) {
+              Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFE2E8F0)) {
+                Text(
+                  text = "Uitgeschreven",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = CiosTextSecondary,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+            } else {
+              Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Naam wijzigen",
+                tint = CiosCyanDark,
+                modifier = Modifier.size(15.dp),
+              )
+            }
           }
-          LevelSelectorChips(
-            selectedLevel = player.level,
-            onSelect = onUpdateLevel,
-            tagPrefix = "player_lvl_${player.id}",
-          )
-          IconButton(
-            onClick = onRemove,
-            modifier = Modifier.size(40.dp),
-          ) {
-            Icon(
-              imageVector = Icons.Default.Delete,
-              contentDescription = "Speler verwijderen",
-              tint = CiosError,
-              modifier = Modifier.size(20.dp),
+          if (!player.isWithdrawn) {
+            LevelSelectorChips(
+              selectedLevel = player.level,
+              onSelect = onUpdateLevel,
+              tagPrefix = "player_lvl_${player.id}",
             )
+            IconButton(
+              onClick = onRemove,
+            ) {
+              Icon(
+                imageVector = Icons.Default.Delete,
+                contentDescription = if (hasActiveSchedule) "Uit toernooi halen" else "Speler verwijderen",
+                tint = CiosError,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          } else {
+            TextButton(onClick = onReactivate) {
+              Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text("Heractiveren")
+            }
           }
         }
       } else {
@@ -1511,14 +1542,14 @@ private fun PlayerManageRow(
           ) {
             Surface(
               shape = CircleShape,
-              color = CiosIceBlue,
+              color = if (player.isWithdrawn) Color(0xFFE2E8F0) else CiosIceBlue,
               modifier = Modifier.size(26.dp),
             ) {
               Box(contentAlignment = Alignment.Center) {
                 Text(
                   text = index.toString(),
                   style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMono),
-                  color = CiosCyanDark,
+                  color = if (player.isWithdrawn) CiosTextSecondary else CiosCyanDark,
                   fontWeight = FontWeight.Bold,
                 )
               }
@@ -1536,7 +1567,6 @@ private fun PlayerManageRow(
               )
               IconButton(
                 onClick = commitName,
-                modifier = Modifier.size(44.dp),
               ) {
                 Icon(Icons.Default.Check, contentDescription = "Naam opslaan", tint = CiosCyanDark)
               }
@@ -1546,57 +1576,75 @@ private fun PlayerManageRow(
                   Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { editingName = true }
+                    .clickable(enabled = !player.isWithdrawn) { editingName = true }
                     .padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
               ) {
                 Text(
                   text = player.name,
                   style = MaterialTheme.typography.titleMedium,
-                  color = CiosTextPrimary,
+                  color = if (player.isWithdrawn) CiosTextSecondary else CiosTextPrimary,
                   fontWeight = FontWeight.SemiBold,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis,
                   modifier = Modifier.weight(1f, fill = false),
                 )
-                Icon(
-                  imageVector = Icons.Default.Edit,
-                  contentDescription = "Naam wijzigen",
-                  tint = CiosCyanDark,
-                  modifier = Modifier.size(16.dp),
-                )
+                if (player.isWithdrawn) {
+                  Surface(shape = RoundedCornerShape(6.dp), color = Color(0xFFE2E8F0)) {
+                    Text(
+                      text = "Uitgeschreven",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = CiosTextSecondary,
+                      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                  }
+                } else {
+                  Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Naam wijzigen",
+                    tint = CiosCyanDark,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
               }
-              IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(40.dp),
-              ) {
-                Icon(
-                  imageVector = Icons.Default.Delete,
-                  contentDescription = "Speler verwijderen",
-                  tint = CiosError,
-                  modifier = Modifier.size(20.dp),
-                )
+              if (!player.isWithdrawn) {
+                IconButton(
+                  onClick = onRemove,
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.Delete,
+                    contentDescription = if (hasActiveSchedule) "Uit toernooi halen" else "Speler verwijderen",
+                    tint = CiosError,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+              } else {
+                TextButton(onClick = onReactivate) {
+                  Text("Heractiveren")
+                }
               }
             }
           }
 
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-          ) {
-            Text(
-              text = "Niveau (1–5):",
-              style = MaterialTheme.typography.bodySmall,
-              color = CiosTextSecondary,
-              fontWeight = FontWeight.SemiBold,
-            )
-            LevelSelectorChips(
-              selectedLevel = player.level,
-              onSelect = onUpdateLevel,
-              tagPrefix = "player_lvl_${player.id}",
-            )
+          if (!player.isWithdrawn) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+              Text(
+                text = "Niveau (1–5):",
+                style = MaterialTheme.typography.bodySmall,
+                color = CiosTextSecondary,
+                fontWeight = FontWeight.SemiBold,
+              )
+              LevelSelectorChips(
+                selectedLevel = player.level,
+                onSelect = onUpdateLevel,
+                tagPrefix = "player_lvl_${player.id}",
+              )
+            }
           }
         }
       }

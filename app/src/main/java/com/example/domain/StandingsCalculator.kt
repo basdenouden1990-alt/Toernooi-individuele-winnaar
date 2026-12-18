@@ -84,8 +84,11 @@ object StandingsCalculator {
 
     val sortedStandings =
       players
-        .map { player ->
+        .mapNotNull { player ->
           val st = statsByPlayer[player.id] ?: MutableStats()
+          if (player.isWithdrawn && st.playedCounting == 0 && st.extraPlayed == 0) {
+            return@mapNotNull null
+          }
           PlayerStanding(
             position = 0,
             player = player,

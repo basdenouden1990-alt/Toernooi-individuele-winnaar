@@ -191,20 +191,22 @@ object AuditBuilder {
         opponentWarnings += "$n1 en $n2 spelen $count keer tegen elkaar."
       }
 
+    val activePlayers = players.filter { !it.isWithdrawn }
     val distributionWarnings = mutableListOf<String>()
-    if (players.isNotEmpty() && sortedMatches.isNotEmpty()) {
-      val minCounting = countingMatchesMap.values.minOrNull() ?: 0
-      val maxCounting = countingMatchesMap.values.maxOrNull() ?: 0
+    if (activePlayers.isNotEmpty() && sortedMatches.isNotEmpty()) {
+      val activeCounts = activePlayers.map { countingMatchesMap[it.id] ?: 0 }
+      val minCounting = activeCounts.minOrNull() ?: 0
+      val maxCounting = activeCounts.maxOrNull() ?: 0
       if (maxCounting - minCounting > 0) {
         distributionWarnings +=
-          "Ongelijke verdeling van meetellende wedstrijden: varieert van $minCounting tot $maxCounting per speler."
+          "Wedstrijdaantallen onder actieve spelers variëren van $minCounting tot $maxCounting (bijv. door later ingestroomde deelnemers)."
       }
       if (settings.unevenMode == UnevenHandlingMode.SUBSTITUTES) {
-        val minSubs = players.minOf { subRoundDetailsMap[it.id]?.size ?: 0 }
-        val maxSubs = players.maxOf { subRoundDetailsMap[it.id]?.size ?: 0 }
+        val minSubs = activePlayers.minOf { subRoundDetailsMap[it.id]?.size ?: 0 }
+        val maxSubs = activePlayers.maxOf { subRoundDetailsMap[it.id]?.size ?: 0 }
         if (maxSubs - minSubs > 1) {
           distributionWarnings +=
-            "Wisselbeurten verschillen meer dan 1 tussen spelers (minimaal $minSubs, maximaal $maxSubs)."
+            "Wisselbeurten verschillen meer dan 1 tussen actieve spelers (minimaal $minSubs, maximaal $maxSubs)."
         }
       }
     }
@@ -386,20 +388,26 @@ object AuditBuilder {
           severity = if (noExtra) ValidationSeverity.OK else ValidationSeverity.ERROR,
         )
 
-      val minCounting = countingMatchesMap.values.minOrNull() ?: 0
-      val maxCounting = countingMatchesMap.values.maxOrNull() ?: 0
+      val activePlayersList = players.filter { !it.isWithdrawn }
+      val activeCounts = activePlayersList.map { countingMatchesMap[it.id] ?: 0 }
+      val minCounting = activeCounts.minOrNull() ?: 0
+      val maxCounting = activeCounts.maxOrNull() ?: 0
       val equalCounts = minCounting == maxCounting
+      val withdrawnCount = players.count { it.isWithdrawn }
       checks +=
         ValidationCheck(
           id = "equal_matches_in_subs",
           title = "Gelijk aantal wedstrijden",
           detail =
-            if (equalCounts) {
-              "Alle ${players.size} spelers spelen exact $minCounting wedstrijd(en)."
-            } else {
-              "Ongelijke verdeling: wedstrijdaantallen variëren van $minCounting tot $maxCounting per speler."
+            when {
+              equalCounts && withdrawnCount == 0 ->
+                "Alle ${activePlayersList.size} spelers spelen exact $minCounting wedstrijd(en)."
+              equalCounts ->
+                "Alle ${activePlayersList.size} actieve spelers spelen exact $minCounting wedstrijd(en) ($withdrawnCount uitgeschreven)."
+              else ->
+                "Actieve spelers spelen $minCounting tot $maxCounting wedstrijd(en) (aangepast door tussentijdse wijziging)."
             },
-          severity = if (equalCounts) ValidationSeverity.OK else ValidationSeverity.ERROR,
+          severity = if (equalCounts) ValidationSeverity.OK else ValidationSeverity.WARNING,
         )
 
       val maxSubUsed = matches.maxOfOrNull { maxOf(it.teamA.substitutePlayerIds.size, it.teamB.substitutePlayerIds.size) } ?: 0

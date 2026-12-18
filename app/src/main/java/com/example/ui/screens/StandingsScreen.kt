@@ -210,9 +210,9 @@ fun StandingsTableCard(
             bold = true,
           )
           DataCell(
-            text = st.player.name,
+            text = if (st.player.isWithdrawn) "${st.player.name} (uit)" else st.player.name,
             width = 150.dp,
-            color = primaryText,
+            color = if (st.player.isWithdrawn) secondaryText else primaryText,
             align = TextAlign.Start,
             bold = true,
           )
@@ -321,9 +321,24 @@ private fun StandingPlayerCard(standing: PlayerStanding) {
             Text(
               text = standing.player.name,
               style = MaterialTheme.typography.titleMedium,
-              color = CiosTextPrimary,
+              color = if (standing.player.isWithdrawn) CiosTextSecondary else CiosTextPrimary,
               fontWeight = FontWeight.Bold,
             )
+            if (standing.player.isWithdrawn) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color(0xFFF1F5F9),
+                border = BorderStroke(1.dp, CiosBorder),
+              ) {
+                Text(
+                  text = "Uitgeschreven",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = CiosTextSecondary,
+                  fontWeight = FontWeight.SemiBold,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+            }
             if (standing.currentTeamLabel != "—") {
               RoleBadge(
                 isSubstitute = standing.latestRoleIsSub,
