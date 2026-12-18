@@ -568,9 +568,13 @@
           <div class="brand-sub" id="hdrSub">CIOS Sporttoernooi • Webversie</div>
         </div>
       </div>
-      <div class="header-actions">
+      <div class="header-actions" id="headerActions">
         <button class="btn btn-header" id="btnHeaderSave">Opslaan</button>
-        <button class="btn btn-primary" id="btnOpenLive">Live-weergave &amp; TV</button>
+        <button class="btn btn-header" id="btnOpenLive">Live-weergave</button>
+        <button class="btn btn-primary" id="btnOpenTvTab">TV-modus (nieuw tabblad)</button>
+        <span class="pill pill-ok hidden" id="tvSyncPill" style="background:#065F46;color:#ECFDF5;border:1px solid #10B981">● Live gesynchroniseerd</span>
+        <button class="btn btn-header hidden" id="btnTvTabFs">Volledig scherm</button>
+        <button class="btn btn-header hidden" id="btnCloseTvTab">Sluit TV-tabblad</button>
       </div>
     </div>
   </header>
@@ -603,12 +607,22 @@
 
     const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'p_' + Math.random().toString(36).slice(2, 11));
 
+    const TAB_ID = uid();
+    const isTvTab = (() => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        return params.get('mode') === 'tv' || window.location.hash === '#tv';
+      } catch (e) {
+        return window.location.hash === '#tv';
+      }
+    })();
+
     const state = {
       tab: 'instellingen',
       auditSub: 'overzicht',
       roundFilter: null,
-      liveOpen: false,
-      tvMode: false,
+      liveOpen: isTvTab,
+      tvMode: isTvTab,
       showTeamHelp: false,
       showUnevenHelp: false,
       showImportBox: false,
@@ -641,12 +655,19 @@
         totalSeconds: 720,
         remainingSeconds: 720,
         isRunning: false,
+        endsAtMs: null,
         activeRoundNumber: 1,
         activeFieldFilter: null,
+        timerUpdatedAt: 0,
       },
     };
 
     let timerHandle = null;
+    let tvWindowRef = null;
+    let lastSyncRevision = 0;
+    let lastSyncFingerprint = '';
+    let pendingSyncRender = false;
+    const syncChannel = (typeof BroadcastChannel !== 'undefined') ? new BroadcastChannel('cios_toernooi_sync') : null;
 
     function showToast(msg) {
       const el = document.getElementById('toastEl');
@@ -1198,8 +1219,16 @@
       state.roundFilter = null;
       const totalRounds = best.matches.reduce((m, x) => Math.max(m, x.roundNumber), 1);
       const sec = effectiveMatchMinutes(totalRounds) * 60;
-      pauseTimer(false);
-      state.timer = { totalSeconds: sec, remainingSeconds: sec, isRunning: false, activeRoundNumber: 1, activeFieldFilter: null };
+      pauseTimer(false, false);
+      state.timer = {
+        totalSeconds: sec,
+        remainingSeconds: sec,
+        isRunning: false,
+        endsAtMs: null,
+        activeRoundNumber: 1,
+        activeFieldFilter: null,
+        timerUpdatedAt: Date.now(),
+      };
       if (goToTab) state.tab = 'speelschema';
       autoSave();
       showToast(`Speelschema gegenereerd: ${best.matches.length} wedstrijden.`);
@@ -1939,29 +1968,151 @@
       return { dupWarnings, mateWarns, oppWarns, distWarns, entries };
     }
 
-    function autoSave() {
-      try {
-        localStorage.setItem('cios_toernooi_autosave', JSON.stringify(buildSnapshot()));
-      } catch (e) {}
-    }
-
-    function buildSnapshot() {
+    function buildSnapshot(forSync = false) {
+      const liveRemaining = state.timer.isRunning && state.timer.endsAtMs
+        ? Math.max(0, Math.ceil((state.timer.endsAtMs - Date.now()) / 1000))
+        : state.timer.remainingSeconds;
       return {
         version: 1,
         savedAtIso: new Date().toISOString(),
+        syncRevision: lastSyncRevision,
         settings: state.settings,
         players: state.players,
         matches: state.matches,
-        timerState: { ...state.timer, isRunning: false },
+        notices: state.notices,
+        timerState: {
+          ...state.timer,
+          remainingSeconds: liveRemaining,
+          isRunning: forSync ? !!state.timer.isRunning : false,
+          endsAtMs: forSync && state.timer.isRunning ? state.timer.endsAtMs : null,
+        },
         safetyNetUsed: state.safetyNetUsed,
         customLogoDataUrl: state.customLogoDataUrl,
       };
     }
 
+    function computeSnapshotFingerprint(snap) {
+      try {
+        return JSON.stringify([
+          snap.settings,
+          snap.players,
+          snap.matches,
+          snap.notices,
+          snap.safetyNetUsed,
+          snap.customLogoDataUrl,
+          snap.timerState?.isRunning,
+          snap.timerState?.endsAtMs,
+          snap.timerState?.remainingSeconds,
+          snap.timerState?.totalSeconds,
+          snap.timerState?.activeRoundNumber,
+        ]);
+      } catch (e) {
+        return String(Date.now());
+      }
+    }
+
+    function broadcastSyncMessage(msg) {
+      try { syncChannel?.postMessage(msg); } catch (e) {}
+      try {
+        if (tvWindowRef && !tvWindowRef.closed) tvWindowRef.postMessage(msg, '*');
+      } catch (e) {}
+      try {
+        if (window.opener && !window.opener.closed) window.opener.postMessage(msg, '*');
+      } catch (e) {}
+    }
+
+    function autoSave(broadcast = true) {
+      lastSyncRevision = Math.max(lastSyncRevision + 1, Date.now());
+      const snap = buildSnapshot(true);
+      const raw = JSON.stringify(snap);
+      lastSyncFingerprint = computeSnapshotFingerprint(snap);
+      try {
+        localStorage.setItem('cios_toernooi_autosave', raw);
+      } catch (e) {}
+      if (broadcast) {
+        broadcastSyncMessage({ type: 'STATE_SYNC', senderId: TAB_ID, snapshot: snap });
+      }
+    }
+
+    function applyIncomingSnapshot(snap, fromSync = false) {
+      if (!snap || !Array.isArray(snap.players) || !snap.settings) return false;
+      const fp = computeSnapshotFingerprint(snap);
+      if (fromSync && fp === lastSyncFingerprint) return false;
+      lastSyncFingerprint = fp;
+      if (typeof snap.syncRevision === 'number') {
+        lastSyncRevision = Math.max(lastSyncRevision, snap.syncRevision);
+      }
+
+      state.settings = { ...state.settings, ...snap.settings };
+      state.players = (snap.players || []).map(p => ({ ...p, isWithdrawn: !!p.isWithdrawn }));
+      state.matches = snap.matches || [];
+      state.safetyNetUsed = !!snap.safetyNetUsed;
+      state.notices = Array.isArray(snap.notices) ? snap.notices : state.notices;
+      state.customLogoDataUrl = snap.customLogoDataUrl || null;
+      state.error = null;
+
+      if (snap.timerState) {
+        const incomingTs = snap.timerState.timerUpdatedAt || 0;
+        const localTs = state.timer.timerUpdatedAt || 0;
+        if (!fromSync || incomingTs >= localTs) {
+          const t = { ...state.timer, ...snap.timerState };
+          if (t.isRunning && t.endsAtMs) {
+            t.remainingSeconds = Math.max(0, Math.ceil((t.endsAtMs - Date.now()) / 1000));
+            if (t.remainingSeconds <= 0) {
+              t.isRunning = false;
+              t.endsAtMs = null;
+            }
+          }
+          state.timer = t;
+          ensureTimerInterval();
+        }
+      }
+
+      if (isTvTab) {
+        state.liveOpen = true;
+        state.tvMode = true;
+      }
+
+      if (fromSync) {
+        const activeTag = document.activeElement?.tagName;
+        if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+          pendingSyncRender = true;
+        } else {
+          render();
+        }
+      }
+      return true;
+    }
+
+    function openTvTab() {
+      autoSave(true);
+      const tvUrl = new URL(window.location.href);
+      tvUrl.searchParams.set('mode', 'tv');
+      tvUrl.hash = 'tv';
+      const win = window.open(tvUrl.toString(), 'cios_tv_window');
+      if (win) {
+        tvWindowRef = win;
+        try { win.focus(); } catch (e) {}
+        const snap = buildSnapshot(true);
+        setTimeout(() => {
+          try { win.postMessage({ type: 'STATE_SYNC', senderId: TAB_ID, snapshot: snap }, '*'); } catch (e) {}
+        }, 250);
+        setTimeout(() => {
+          try { win.postMessage({ type: 'STATE_SYNC', senderId: TAB_ID, snapshot: buildSnapshot(true) }, '*'); } catch (e) {}
+        }, 900);
+        showToast('TV-modus geopend in nieuw tabblad. Wijzigingen en uitslagen synchroniseren automatisch.');
+      } else {
+        state.liveOpen = true;
+        state.tvMode = true;
+        render();
+        showToast('Pop-up geblokkeerd door browser; TV-modus geopend in dit venster.');
+      }
+    }
+
     function saveManual() {
       try {
-        localStorage.setItem('cios_toernooi_manual', JSON.stringify(buildSnapshot()));
-        autoSave();
+        localStorage.setItem('cios_toernooi_manual', JSON.stringify(buildSnapshot(false)));
+        autoSave(true);
         state.lastSavedLabel = 'Opgeslagen om ' + new Date().toLocaleTimeString('nl-NL');
         showToast('Toernooi-instellingen, teams, wissels en scores opgeslagen.');
         render();
@@ -1971,15 +2122,8 @@
     function resumeManual(raw) {
       try {
         const snap = JSON.parse(raw);
-        if (!snap || !Array.isArray(snap.players) || !snap.settings) throw new Error();
-        state.settings = { ...state.settings, ...snap.settings };
-        state.players = (snap.players || []).map(p => ({ ...p, isWithdrawn: !!p.isWithdrawn }));
-        state.matches = snap.matches || [];
-        state.safetyNetUsed = !!snap.safetyNetUsed;
-        state.timer = snap.timerState || state.timer;
-        state.timer.isRunning = false;
-        if (snap.customLogoDataUrl) state.customLogoDataUrl = snap.customLogoDataUrl;
-        autoSave();
+        if (!applyIncomingSnapshot(snap, false)) throw new Error();
+        autoSave(true);
         showToast(`Toernooi hervat (${state.players.length} spelers, ${state.matches.length} wedstrijden).`);
         render();
       } catch (e) { showToast('Kon momentopname niet hervatten.'); }
@@ -2056,39 +2200,65 @@
       showToast('Overzicht gekopieerd naar klembord.');
     }
 
+    function ensureTimerInterval() {
+      clearInterval(timerHandle);
+      if (!state.timer.isRunning) return;
+      timerHandle = setInterval(() => {
+        if (!state.timer.isRunning) {
+          clearInterval(timerHandle);
+          return;
+        }
+        const rem = state.timer.endsAtMs
+          ? Math.max(0, Math.ceil((state.timer.endsAtMs - Date.now()) / 1000))
+          : Math.max(0, state.timer.remainingSeconds - 1);
+        state.timer.remainingSeconds = rem;
+        if (rem <= 0) {
+          state.timer.isRunning = false;
+          state.timer.endsAtMs = null;
+          state.timer.timerUpdatedAt = Date.now();
+          clearInterval(timerHandle);
+          showToast(`Ronde ${state.timer.activeRoundNumber}: speeltijd is afgelopen!`);
+          autoSave(true);
+          render();
+        } else {
+          const disp = document.getElementById('liveTimerVal');
+          if (disp) disp.textContent = formatTimer(rem);
+        }
+      }, 300);
+    }
+
     function startTimer() {
       if (state.timer.isRunning) return;
       if (state.timer.remainingSeconds <= 0) state.timer.remainingSeconds = state.timer.totalSeconds;
       state.timer.isRunning = true;
-      clearInterval(timerHandle);
-      timerHandle = setInterval(() => {
-        if (!state.timer.isRunning) return;
-        if (state.timer.remainingSeconds <= 1) {
-          state.timer.remainingSeconds = 0;
-          state.timer.isRunning = false;
-          clearInterval(timerHandle);
-          showToast(`Ronde ${state.timer.activeRoundNumber}: speeltijd is afgelopen!`);
-        } else {
-          state.timer.remainingSeconds--;
-        }
-        const disp = document.getElementById('liveTimerVal');
-        if (disp) disp.textContent = formatTimer(state.timer.remainingSeconds);
-      }, 1000);
+      state.timer.endsAtMs = Date.now() + state.timer.remainingSeconds * 1000;
+      state.timer.timerUpdatedAt = Date.now();
+      ensureTimerInterval();
+      autoSave(true);
       render();
     }
 
-    function pauseTimer(doRender = true) {
+    function pauseTimer(doRender = true, doBroadcast = true) {
+      if (state.timer.isRunning && state.timer.endsAtMs) {
+        state.timer.remainingSeconds = Math.max(0, Math.ceil((state.timer.endsAtMs - Date.now()) / 1000));
+      }
       state.timer.isRunning = false;
+      state.timer.endsAtMs = null;
+      state.timer.timerUpdatedAt = Date.now();
       clearInterval(timerHandle);
+      if (doBroadcast) autoSave(true);
       if (doRender) render();
     }
 
     function resetTimer() {
-      pauseTimer(false);
+      pauseTimer(false, false);
       const r = state.matches.reduce((m, x) => Math.max(m, x.roundNumber), state.settings.countingRounds || 1);
       const sec = effectiveMatchMinutes(r) * 60;
       state.timer.totalSeconds = sec;
       state.timer.remainingSeconds = sec;
+      state.timer.endsAtMs = null;
+      state.timer.timerUpdatedAt = Date.now();
+      autoSave(true);
       render();
     }
 
@@ -2234,9 +2404,15 @@
       const fav = document.getElementById('dynamicFavicon');
       if (fav && fav.href !== activeLogo) fav.href = activeLogo;
       document.getElementById('hdrOrg').textContent = (state.settings.organizationName || 'CIOS ZUIDWEST-NEDERLAND').toUpperCase();
-      document.getElementById('hdrSub').textContent = `${state.settings.tournamentTitle}${state.lastSavedLabel ? ' • ' + state.lastSavedLabel : ' • Webversie'}`;
-      document.getElementById('mainNav').classList.toggle('hidden', state.liveOpen);
-      document.getElementById('mobileNav').classList.toggle('hidden', state.liveOpen);
+      document.getElementById('hdrSub').textContent = `${state.settings.tournamentTitle}${isTvTab ? ' • TV-scherm (live gekoppeld)' : state.lastSavedLabel ? ' • ' + state.lastSavedLabel : ' • Webversie'}`;
+      document.getElementById('mainNav').classList.toggle('hidden', state.liveOpen || isTvTab);
+      document.getElementById('mobileNav').classList.toggle('hidden', state.liveOpen || isTvTab);
+      document.getElementById('btnHeaderSave').classList.toggle('hidden', isTvTab);
+      document.getElementById('btnOpenLive').classList.toggle('hidden', isTvTab);
+      document.getElementById('btnOpenTvTab').classList.toggle('hidden', isTvTab);
+      document.getElementById('tvSyncPill').classList.toggle('hidden', !isTvTab);
+      document.getElementById('btnTvTabFs').classList.toggle('hidden', !isTvTab);
+      document.getElementById('btnCloseTvTab').classList.toggle('hidden', !isTvTab);
 
       document.querySelectorAll('.nav-tab, .mobile-nav-btn').forEach(btn => {
         btn.classList.toggle('active', btn.dataset.tab === state.tab);
@@ -2264,8 +2440,8 @@
               <div class="card" style="background:var(--header-bg);color:#fff;border-color:var(--cyan);padding:12px 16px">
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
                   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                    <button class="btn btn-header" id="btnLiveBack">← Terug</button>
-                    <button class="btn btn-primary" id="btnToggleTv">TV-modus aan</button>
+                    <button class="btn btn-header" id="btnLiveBack">${isTvTab ? 'Beheer openen' : '← Terug'}</button>
+                    ${isTvTab ? '' : '<button class="btn btn-primary" id="btnToggleTv">TV-modus aan</button>'}
                     <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
                     ${rounds.length ? `<div class="btn-group">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
                   </div>
@@ -2299,7 +2475,7 @@
                 <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
                   <div class="btn-group">
                     <button class="btn btn-header" id="btnLiveBack">← Terug naar beheer</button>
-                    <button class="btn btn-header" id="btnToggleTv">TV-modus</button>
+                    <button class="btn btn-primary" id="btnToggleTv">TV-modus (nieuw tabblad)</button>
                     <button class="btn btn-header" id="btnToggleFs">Volledig scherm</button>
                   </div>
                   <div style="text-align:right">
@@ -2312,7 +2488,7 @@
                   </div>
                 </div>
                 <div class="info-box" style="margin-top:12px;margin-bottom:0;background:var(--header-surface);color:#E2E8F0">
-                  Live-weergave: vul direct uitslagen in; het klassement wordt meteen bijgewerkt (spelers en instellingen zijn vergrendeld). Zet <strong>TV-modus</strong> aan om alle velden overzichtelijk op één scherm te tonen.
+                  Live-weergave: vul direct uitslagen in; het klassement wordt meteen bijgewerkt. Open <strong>TV-modus (nieuw tabblad)</strong> om het overzicht op een tweede scherm te tonen terwijl je hier blijft beheren.
                 </div>
                 ${rounds.length ? `<div class="btn-group" style="margin-top:10px">${rounds.map(r => `<button class="btn ${r === activeR ? 'btn-primary' : 'btn-header'}" onclick="setLiveRound(${r})">Ronde ${r}</button>`).join('')}</div>` : ''}
                 ${fieldsInRound.length > 1 ? `<div class="btn-group" style="margin-top:8px">
@@ -2334,15 +2510,38 @@
               </div>
             </div>`;
         }
-        document.getElementById('btnLiveBack').onclick = () => { state.liveOpen = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); render(); };
-        document.getElementById('btnToggleTv').onclick = () => { state.tvMode = !state.tvMode; render(); };
+        document.getElementById('btnLiveBack').onclick = () => {
+          if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+          if (isTvTab) {
+            if (window.opener && !window.opener.closed) {
+              try { window.opener.focus(); } catch (e) {}
+              window.close();
+            } else {
+              const u = new URL(window.location.href);
+              u.searchParams.delete('mode');
+              u.hash = '';
+              window.location.href = u.toString();
+            }
+            return;
+          }
+          state.liveOpen = false;
+          state.tvMode = false;
+          render();
+        };
+        const btnTv = document.getElementById('btnToggleTv');
+        if (btnTv) btnTv.onclick = () => openTvTab();
         document.getElementById('btnToggleFs').onclick = () => {
           if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
           else document.exitFullscreen?.().catch(() => {});
         };
         document.getElementById('btnTimerToggle').onclick = () => state.timer.isRunning ? pauseTimer() : startTimer();
         document.getElementById('btnTimerReset').onclick = resetTimer;
-        window.setLiveRound = (r) => { state.timer.activeRoundNumber = r; render(); };
+        window.setLiveRound = (r) => {
+          state.timer.activeRoundNumber = r;
+          state.timer.timerUpdatedAt = Date.now();
+          autoSave(true);
+          render();
+        };
         window.setLiveField = (f) => { state.timer.activeFieldFilter = f; render(); };
         return;
       }
@@ -3062,8 +3261,24 @@
       btn.onclick = () => { state.tab = btn.dataset.tab; render(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     });
     document.getElementById('btnHeaderSave').onclick = saveManual;
-    document.getElementById('btnOpenLive').onclick = () => { state.liveOpen = true; render(); };
-    document.getElementById('logoBadge').onclick = () => document.getElementById('fileLogoInput').click();
+    document.getElementById('btnOpenLive').onclick = () => { state.liveOpen = true; state.tvMode = false; render(); };
+    document.getElementById('btnOpenTvTab').onclick = () => openTvTab();
+    document.getElementById('btnTvTabFs').onclick = () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
+      else document.exitFullscreen?.().catch(() => {});
+    };
+    document.getElementById('btnCloseTvTab').onclick = () => {
+      if (window.opener && !window.opener.closed) {
+        try { window.opener.focus(); } catch (e) {}
+        window.close();
+      } else {
+        const u = new URL(window.location.href);
+        u.searchParams.delete('mode');
+        u.hash = '';
+        window.location.href = u.toString();
+      }
+    };
+    document.getElementById('logoBadge').onclick = () => { if (!isTvTab) document.getElementById('fileLogoInput').click(); };
     document.getElementById('fileLogoInput').onchange = (e) => {
       const f = e.target.files?.[0];
       if (!f) return;
@@ -3104,6 +3319,55 @@
       r.readAsText(f);
     };
 
+    // Real-time synchronisatie tussen beheertabblad en TV-tabblad
+    function handleSyncPayload(msg) {
+      if (!msg || msg.senderId === TAB_ID) return;
+      if (msg.type === 'REQUEST_SYNC' && !isTvTab) {
+        broadcastSyncMessage({ type: 'STATE_SYNC', senderId: TAB_ID, snapshot: buildSnapshot(true) });
+        return;
+      }
+      if (msg.type === 'STATE_SYNC' && msg.snapshot) {
+        applyIncomingSnapshot(msg.snapshot, true);
+      }
+    }
+
+    if (syncChannel) {
+      syncChannel.onmessage = (e) => handleSyncPayload(e.data);
+    }
+    window.addEventListener('message', (e) => handleSyncPayload(e.data));
+    window.addEventListener('storage', (e) => {
+      if (e.key === 'cios_toernooi_autosave' && e.newValue) {
+        try {
+          applyIncomingSnapshot(JSON.parse(e.newValue), true);
+        } catch (err) {}
+      }
+    });
+    document.addEventListener('focusout', () => {
+      if (pendingSyncRender) {
+        pendingSyncRender = false;
+        setTimeout(() => {
+          const activeTag = document.activeElement?.tagName;
+          if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') render();
+        }, 60);
+      }
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) {
+        try {
+          const raw = localStorage.getItem('cios_toernooi_autosave');
+          if (raw) applyIncomingSnapshot(JSON.parse(raw), true);
+        } catch (e) {}
+      }
+    });
+    if (isTvTab) {
+      setInterval(() => {
+        try {
+          const raw = localStorage.getItem('cios_toernooi_autosave');
+          if (raw) applyIncomingSnapshot(JSON.parse(raw), true);
+        } catch (e) {}
+      }, 1000);
+    }
+
     /*__INITIAL_SNAPSHOT_MARKER__*/
 
     try {
@@ -3111,18 +3375,25 @@
       if (pre && Array.isArray(pre.players) && pre.settings) {
         const preSig = `${pre.savedAtIso || ''}|${pre.players.length}|${(pre.matches || []).length}`;
         if (localStorage.getItem('cios_toernooi_preload_sig') !== preSig) {
-          resumeManual(JSON.stringify(pre));
+          applyIncomingSnapshot(pre, false);
+          autoSave(false);
           localStorage.setItem('cios_toernooi_preload_sig', preSig);
-          if ((pre.matches || []).length > 0) state.tab = 'speelschema';
+          if (!isTvTab && (pre.matches || []).length > 0) state.tab = 'speelschema';
         } else {
           const auto = localStorage.getItem('cios_toernooi_autosave');
-          if (auto) resumeManual(auto);
+          if (auto) applyIncomingSnapshot(JSON.parse(auto), false);
         }
       } else {
         const auto = localStorage.getItem('cios_toernooi_autosave');
-        if (auto) resumeManual(auto);
+        if (auto) applyIncomingSnapshot(JSON.parse(auto), false);
       }
     } catch (e) {}
+
+    if (isTvTab) {
+      state.liveOpen = true;
+      state.tvMode = true;
+      broadcastSyncMessage({ type: 'REQUEST_SYNC', senderId: TAB_ID });
+    }
     render();
   </script>
 </body>
